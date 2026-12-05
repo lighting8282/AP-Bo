@@ -10,7 +10,7 @@ import ModuleUpdate
 
 ModuleUpdate.update_ran = True
 
-from ..client.context import BoContext
+from ..client.context import BoCommandProcessor, BoContext
 from ..client.session import BoSession
 from ..game.engine import State
 
@@ -50,6 +50,39 @@ async def one_pass(ctx: BoContext) -> None:
         ctx.exit_event.set()
     await asyncio.gather(ctx.bo_loop(), stop())
     ctx.exit_event.clear()
+
+
+def seed_with_a_one_on_top() -> int:
+    for seed in range(200):
+        s = BoSession({}, random.Random(seed))
+        s.set_items(["Table 1 Unlocked"])
+        t = s.start(1)
+        if t.current == 0 and t.seat.stock_top == 1:
+            return seed
+    raise AssertionError("no seed opens on a 1")
+
+
+class TestAutoStockMatchesTheBrowser(unittest.IsolatedAsyncioTestCase):
+    def sat_down(self, auto: bool):
+        ctx = context()
+        connect(ctx, "A", 1)
+        ctx.session.set_items(["Table 1 Unlocked"])
+        ctx.session.rng = random.Random(seed_with_a_one_on_top())
+        ctx.session.auto_stock = auto
+        processor = BoCommandProcessor(ctx)
+        processor.output = lambda text: None
+        processor._cmd_play("1")
+        return ctx, processor
+
+    async def test_a_fitting_top_goes_up_at_the_deal(self) -> None:
+        ctx, _ = self.sat_down(auto=True)
+        self.assertNotEqual(ctx.session.table.seat.stock_top, 1)
+
+    async def test_switching_it_on_plays_what_fits(self) -> None:
+        ctx, processor = self.sat_down(auto=False)
+        self.assertEqual(ctx.session.table.seat.stock_top, 1)
+        processor._cmd_autostock()
+        self.assertNotEqual(ctx.session.table.seat.stock_top, 1)
 
 
 class TestNothingCarriesToTheNextSlot(unittest.IsolatedAsyncioTestCase):

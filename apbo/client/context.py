@@ -83,8 +83,15 @@ class BoCommandProcessor(ClientCommandProcessor):
         except ValueError:
             self.output(f"Give a table number from 1 to {TABLE_COUNT}.")
             return
-        if self._try(self.ctx.session.start, number):
-            s = self.ctx.session
+        s = self.ctx.session
+
+        def sit(n: int) -> None:
+            s.start(n)
+            # As the browser does: a natural stockpile top that fits goes
+            # up at the deal, not after your first move.
+            s._after_human_action()
+
+        if self._try(sit, number):
             self.output(f"Table {number}: {TABLES[number].description}")
             for note in s.trap_notes:
                 self.output(f"TRAP -- {note}")
@@ -149,6 +156,10 @@ class BoCommandProcessor(ClientCommandProcessor):
         s = self.ctx.session
         s.auto_stock = not s.auto_stock
         self.output(f"Auto-play stockpile: {'on' if s.auto_stock else 'off'}")
+        if s.auto_stock and s.my_turn:
+            # Switched on mid-turn: play what already fits, as the browser does.
+            self._try(s._after_human_action)
+            self.ctx.report_events()
 
     def _cmd_mulligan(self) -> None:
         """Spend a Mulligan: redraw your opening hand."""
