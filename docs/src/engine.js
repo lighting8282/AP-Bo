@@ -3,7 +3,7 @@
 //
 // A move source is ["hand", index], ["stock", 0] or ["discard", pile].
 
-import { MAX_RANK, WILD, cardName, shuffledDeck } from "./cards.js?v=f558d7ea";
+import { MAX_RANK, WILD, cardName, shuffledDeck } from "./cards.js?v=d94aea6c";
 
 export const BUILD_PILES = 4;
 export const MAX_DISCARD_PILES = 4;
@@ -58,6 +58,7 @@ export class Table {
     this.winner = null;
     this.events = [];
     this.refills = 0;
+    this.passes = 0; // turns in a row that ended in a pass with no card played
   }
 
   static deal(rng, seats, stockSizes, { wilds = 18, bonusWilds = {} } = {}) {
@@ -156,6 +157,7 @@ export class Table {
     const shown = card === WILD ? `W as ${value}` : String(value);
     const where = { hand: "hand", stock: "stockpile", discard: "a discard pile" }[kind];
     this.log(`plays ${shown} from ${where} onto build ${build + 1}`);
+    this.passes = 0;
 
     if (value === MAX_RANK) {
       this.setAside.push(...this.builds[build]);
@@ -186,6 +188,7 @@ export class Table {
     const [card] = seat.hand.splice(handIndex, 1);
     seat.discards[pile].push(card);
     this.log(`discards ${cardName(card)} to pile ${pile + 1}`);
+    this.passes = 0;
     this.endTurn();
     return card;
   }
@@ -193,6 +196,7 @@ export class Table {
   passTurn() {
     if (this.seat.hand.length) throw new Error("You must discard to end your turn.");
     this.log("has nothing to discard and passes");
+    this.passes += 1;
     this.endTurn();
   }
 
@@ -210,8 +214,11 @@ export class Table {
 
   startTurn() {
     this.refill(this.seat);
+    // Nothing left to draw: called once nobody can play, or once every seat
+    // has passed in a row without playing. Mirrors _start_turn in engine.py.
     if (!this.drawPile.length && !this.setAside.length
-        && !this.seats.some((s) => s.hand.length) && !this.anyoneCanPlay()) {
+        && !this.seats.some((s) => s.hand.length)
+        && (this.passes >= this.seats.length || !this.anyoneCanPlay())) {
       this.state = STALLED;
     }
   }

@@ -87,6 +87,8 @@ class Table:
         #: Bumps whenever a hand is refilled. Undo must not cross one, since
         #: that would let you look at a card and then take it back.
         self.refills = 0
+        #: Turns in a row that ended in a pass with no card played.
+        self.passes = 0
 
     # -- setup -------------------------------------------------------------
     @classmethod
@@ -176,6 +178,7 @@ class Table:
         shown = f"W as {value}" if card == WILD else str(value)
         where = {"hand": "hand", "stock": "stockpile", "discard": "a discard pile"}[kind]
         self._log(f"plays {shown} from {where} onto build {build + 1}")
+        self.passes = 0
 
         if value == MAX_RANK:
             self.set_aside.extend(self.builds[build])
@@ -207,6 +210,7 @@ class Table:
         card = seat.hand.pop(hand_index)
         seat.discards[pile].append(card)
         self._log(f"discards {card_name(card)} to pile {pile + 1}")
+        self.passes = 0
         self._end_turn()
         return card
 
@@ -215,6 +219,7 @@ class Table:
         if self.seat.hand:
             raise RuntimeError("You must discard to end your turn.")
         self._log("has nothing to discard and passes")
+        self.passes += 1
         self._end_turn()
 
     # -- internals ---------------------------------------------------------
@@ -229,9 +234,12 @@ class Table:
 
     def _start_turn(self) -> None:
         self._refill(self.seat)
+        # Nothing left to draw: called once nobody can play, or once every
+        # seat has passed in a row without playing (a computer seat will not
+        # spend a wild from a discard pile, and passed to the turn limit).
         if (not self.draw_pile and not self.set_aside
                 and not any(s.hand for s in self.seats)
-                and not self._anyone_can_play()):
+                and (self.passes >= len(self.seats) or not self._anyone_can_play())):
             self.state = State.STALLED
 
     def _anyone_can_play(self) -> bool:

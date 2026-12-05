@@ -171,3 +171,12 @@ class TestStall(unittest.TestCase):
 
     def test_nothing_playable_anywhere_is_a_stall(self) -> None:
         self.assertIs(self.bare(3).state, State.STALLED)
+
+    def test_a_round_of_passes_is_a_stall(self) -> None:
+        # A wild on a discard pile fits, but no computer seat spends one
+        # there: it used to pass to the 600-turn limit.
+        table = self.bare(0)
+        self.assertIs(table.state, State.PLAYING)
+        ai.autoplay(table, ["hard", "hard"])
+        self.assertIs(table.state, State.STALLED)
+        self.assertLessEqual(table.turns, len(table.seats))

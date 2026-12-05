@@ -6,13 +6,13 @@
 // again sends it to the first pile it fits. A selected hand card plus a tap
 // on one of your discard piles discards it and ends the turn.
 
-import { WILD, cardFile, cardName } from "./cards.js?v=f558d7ea";
+import { WILD, cardFile, cardName } from "./cards.js?v=d94aea6c";
 import {
   MULLIGAN, SPARE_WILD, STOCK_SHRINK, STORE_PRICES, TABLES, TIERS, describeTable,
-} from "./data.js?v=f558d7ea";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING, WON } from "./engine.js?v=f558d7ea";
-import { HUMAN } from "./session.js?v=f558d7ea";
-import { BoClient } from "./client.js?v=f558d7ea";
+} from "./data.js?v=d94aea6c";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING, WON } from "./engine.js?v=d94aea6c";
+import { HUMAN } from "./session.js?v=d94aea6c";
+import { BoClient } from "./client.js?v=d94aea6c";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
