@@ -218,10 +218,27 @@ class BoContext(CommonContext):
         self._event_game = -1
         #: The GUI's own feed of table events; it reads and trims this.
         self.feed: list[str] = []
+        #: The room's seed, from RoomInfo, and which (seed, team, slot) the
+        #: queues below were filled for -- so a /connect to another slot
+        #: does not send it the last slot's checks or death.
+        self._room_seed: str | None = None
+        self._queued_for: tuple | None = None
 
     @property
     def save_key(self) -> str:
         return f"apbo_game_{self.team}_{self.slot}"
+
+    def reset_server_state(self) -> None:
+        """Forget the last room, including that its goal was reached.
+
+        CommonClient sends CLIENT_GOAL on every Connected while
+        `finished_game` is set and never clears it, so after a goal a
+        /connect to another slot reported that slot complete on arrival. A
+        reconnect to the same slot loses nothing: the loop re-sends the goal
+        once the restored stats say it is met.
+        """
+        super().reset_server_state()
+        self.finished_game = False
 
     async def disconnect(self, *args, **kwargs) -> None:
         self.session_ready = False
@@ -234,12 +251,25 @@ class BoContext(CommonContext):
         await self.send_connect(game=self.game)
 
     def on_package(self, cmd: str, args: dict[str, Any]) -> None:
-        if cmd == "Connected":
+        if cmd == "RoomInfo":
+            self._room_seed = args.get("seed_name")
+        elif cmd == "Connected":
+            identity = (self._room_seed, self.team, self.slot)
+            if self._queued_for is not None and identity != self._queued_for:
+                # Earned on another slot: its IDs mean the same names here,
+                # so sending them would check this slot's locations.
+                self.pending_locations.clear()
+                self.death_link_pending = False
+                self.save_pending = False
+            self._queued_for = identity
             self.session = BoSession(args.get("slot_data", {}), random.Random())
             self.session.reported = set(self.checked_locations)
             self.goal_sent = False
             self.restore_state = "needed"
-            self.tags_pending = self.session.death_link
+            # Always, not only when this slot has DeathLink on: the tag
+            # outlives the connection, so a slot without it has to take it
+            # off again or it is sent the last slot's deaths.
+            self.tags_pending = True
             self.session_ready = True
             self.sync_items()
             logger.info("Connected. /tables to see where you can sit, /play <n> to start.")
@@ -309,6 +339,10 @@ class BoContext(CommonContext):
     def on_deathlink(self, data: dict[str, Any]) -> None:
         super().on_deathlink(data)
         s = self.session
+        # The browser has the same guard. The tag can lag a slot switch, and
+        # a slot with DeathLink off must never forfeit a game to one.
+        if not s.death_link:
+            return
         if s.table is None or s.table.state is not State.PLAYING:
             logger.info("DeathLink: no game in progress, nothing to lose.")
             return
