@@ -375,12 +375,16 @@ class BoContext(CommonContext):
         s.forfeit()
         self.after_action()
 
+    @property
+    def logged_in(self) -> bool:
+        # Authenticated, not merely connected: the server ignores a Get
+        # sent before Connected, and the restore would then never land.
+        return bool(self.server and not self.server.socket.closed
+                    and self.slot is not None and self.session_ready)
+
     async def bo_loop(self) -> None:
         while not self.exit_event.is_set():
-            # Authenticated, not merely connected: the server ignores a Get
-            # sent before Connected, and the restore would then never land.
-            connected = (self.server and not self.server.socket.closed
-                         and self.slot is not None and self.session_ready)
+            connected = self.logged_in
             if connected and self.tags_pending:
                 self.tags_pending = False
                 await self.update_death_link(self.session.death_link)
@@ -397,7 +401,10 @@ class BoContext(CommonContext):
                     "operations": [{"operation": "replace",
                                     "value": self.session.stats.to_payload()}],
                 }])
-            if connected and self.pending_locations:
+            # Asked again: the socket can close during the sends above, and
+            # send_msgs then drops the checks without a word -- after they
+            # had already left the queue.
+            if self.logged_in and self.pending_locations:
                 queued, self.pending_locations = self.pending_locations, []
                 await self.check_locations(queued)
             if connected and self.session.goal_met and not self.goal_sent:

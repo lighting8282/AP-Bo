@@ -20,7 +20,8 @@ class OpenSocket:
 
 
 class OpenServer:
-    socket = OpenSocket()
+    def __init__(self) -> None:
+        self.socket = OpenSocket()
 
 
 def context() -> BoContext:
@@ -132,6 +133,25 @@ class TestNothingCarriesToTheNextSlot(unittest.IsolatedAsyncioTestCase):
         ctx.save_pending = False
         ctx.after_action()
         self.assertFalse(ctx.save_pending)
+
+    async def test_checks_stay_queued_when_the_socket_closes_mid_pass(self) -> None:
+        ctx = context()
+        connect(ctx, "A", 1)
+        ctx.on_package("Retrieved", {"keys": {ctx.save_key: None}})
+        ctx.server = OpenServer()
+        sent = ctx.send_msgs
+
+        async def send_and_drop(msgs):
+            await sent(msgs)
+            ctx.server.socket.closed = True  # the save went; then the line dropped
+
+        ctx.send_msgs = send_and_drop
+        ctx.tags_pending = False
+        ctx.save_pending = True
+        ctx.pending_locations = [12345]
+        await one_pass(ctx)
+        self.assertEqual(ctx.pending_locations, [12345])
+        self.assertNotIn("LocationChecks", [m["cmd"] for m in ctx.sent])
 
     async def test_a_reconnect_to_the_same_slot_keeps_its_queue(self) -> None:
         ctx = context()
