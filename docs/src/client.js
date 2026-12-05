@@ -5,10 +5,10 @@
 // on one slot. Nothing is saved until the restore has landed, or the empty
 // stats built on connect would overwrite the real ones.
 
-import { Client } from "../node_modules/archipelago.js/dist/index.js?v=277e82c2";
+import { Client } from "../node_modules/archipelago.js/dist/index.js?v=9eb68b71";
 
-import { DISCARD_PILE, GAME_NAME, TABLE_COUNT, tableUnlock } from "./data.js?v=277e82c2";
-import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=277e82c2";
+import { DISCARD_PILE, GAME_NAME, TABLE_COUNT, tableUnlock } from "./data.js?v=9eb68b71";
+import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=9eb68b71";
 
 /** Free play is the printed game: every table open, four discard piles. */
 const FREE_PLAY_SLOT = Object.freeze({ goal: GOAL_ALL_TABLES, checks_per_table: 3, store_slots: 0 });
@@ -71,6 +71,10 @@ export class BoClient {
 
   // -- free play -------------------------------------------------------------
   startFreePlay({ fresh = false } = {}) {
+    // "Just play" is on the form "Change" opens while still connected. The
+    // room's listeners stay registered, so a live socket went on feeding the
+    // slot's items into the free-play deck. Leave the room first.
+    this.client.socket.disconnect();
     this.connected = false;
     this.offline = true;
     this.goalSent = false;
@@ -129,6 +133,8 @@ export class BoClient {
   }
 
   syncItems() {
+    // Free play deals its own items; the room's are not part of it.
+    if (this.offline) return;
     const before = this.session.unlockedTables;
     this.session.setItems(this.client.items.received.map((item) => item.name));
     if (this.connected) {
