@@ -121,6 +121,24 @@ def starts(rng: random.Random) -> list[dict]:
     return out
 
 
+def mulligans() -> list[dict]:
+    """A Mulligan with Bo Cards in hand, replayed by the JS session."""
+    out = []
+    for seed in range(40):
+        bo = seed % 5
+        items = [data.TABLE_UNLOCK.format(1), data.MULLIGAN] + [data.BO_CARD] * bo
+        rec = RecordingRandom(seed)
+        s = session_mod.BoSession({}, rec)
+        s.set_items(items)
+        t = s.start(1)
+        if t.current != session_mod.HUMAN or not s.mulligan_open:
+            continue
+        before = list(t.seat.hand)
+        s.mulligan()
+        out.append({"items": items, "rng": rec.log, "before": before, "after": t.seat.hand})
+    return out
+
+
 def main() -> int:
     rng = random.Random(2026)
     fixture = {
@@ -132,6 +150,7 @@ def main() -> int:
         "earned": earned(rng),
         "payloads": payloads(),
         "starts": starts(rng),
+        "mulligans": mulligans(),
     }
     OUT.write_text(json.dumps(fixture, separators=(",", ":")), encoding="utf-8")
     print(f"{OUT.relative_to(ROOT)}: {OUT.stat().st_size / 1024:.0f} KB")

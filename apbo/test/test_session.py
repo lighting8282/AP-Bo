@@ -14,6 +14,22 @@ def session(**slot) -> BoSession:
 
 
 class TestSession(unittest.TestCase):
+    def test_mulligan_keeps_bo_card_slots(self) -> None:
+        done = 0
+        for seed in range(40):
+            s = BoSession({}, random.Random(seed))
+            s.set_items(["Table 1 Unlocked", "Mulligan"] + ["Bo Card"] * 3)
+            t = s.start(1)
+            if t.current != HUMAN:
+                continue
+            size = len(t.seat.hand)
+            self.assertEqual(size, t.seat.hand_size + 3)
+            s.mulligan()
+            self.assertEqual(len(t.seat.hand), size)
+            self.assertEqual(t.seat.hand_size, size - 3)
+            done += 1
+        self.assertGreater(done, 0)
+
     def test_locked_table_refused(self) -> None:
         self.assertIsNotNone(session().can_play(2))
 

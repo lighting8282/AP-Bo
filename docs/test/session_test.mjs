@@ -65,6 +65,16 @@ fx.starts.forEach((st, i) => {
   }, { notes: st.notes, trapsUsed: st.trapsUsed, levels: st.levels, seats: st.seats }, `start ${i}`);
 });
 
+fx.mulligans.forEach((m, i) => {
+  const s = new BoSession({}, new ScriptedRng(m.rng));
+  s.setItems(m.items);
+  const t = s.start(1);
+  same(t.seat.hand, m.before, `mulligan ${i} deal`);
+  s.mulligan();
+  same(t.seat.hand, m.after, `mulligan ${i} redeal`);
+  same(t.seat.hand.length, m.before.length, `mulligan ${i} keeps the hand size`);
+});
+
 for (const f of failures.slice(0, 10)) console.log(`FAIL ${f}`);
 console.log(`session: ${checks} checks, ${failures.length} mismatches`);
 process.exit(failures.length ? 1 : 0);

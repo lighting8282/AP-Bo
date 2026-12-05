@@ -8,11 +8,11 @@ import {
   SHRINK_STEP, BO_CARD, SPARE_WILD, STACKED_STOCK, STACK_STEP, STOCK_PLAYED_MILESTONES,
   STOCK_SHRINK, STORE_PRICES, TABLES, TABLE_COUNT, TIERS, gamesWonName, pilesName,
   stockPlayedName, storeGate, storeLocationName, tableLocationName, tableUnlock,
-} from "./data.js?v=519dce81";
-import { WILD } from "./cards.js?v=519dce81";
-import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=519dce81";
-import { PLAYING, Seat, Table } from "./engine.js?v=519dce81";
-import { Rng } from "./rng.js?v=519dce81";
+} from "./data.js?v=7be90ae5";
+import { WILD } from "./cards.js?v=7be90ae5";
+import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=7be90ae5";
+import { PLAYING, Seat, Table } from "./engine.js?v=7be90ae5";
+import { Rng } from "./rng.js?v=7be90ae5";
 
 export const PAYLOAD_VERSION = 1;
 export const HUMAN = 0;
@@ -338,11 +338,20 @@ export class BoSession {
     if (!this.mulliganOpen) throw new Error("A mulligan is only allowed before your first move.");
     if (!this.pending(MULLIGAN)) throw new Error("You have no Mulligans.");
     const seat = table.seat;
+    // Redeal to the size the hand was. Bo Cards are dealt on top of
+    // handSize, so refilling only to handSize took them back out.
+    const size = seat.hand.length;
     const keepWilds = seat.hand.filter((c) => c === WILD).length;
     table.drawPile.unshift(...seat.hand.filter((c) => c !== WILD));
     seat.hand = Array(keepWilds).fill(WILD);
     table.rng.shuffle(table.drawPile);
-    table.refill(seat);
+    const normal = seat.handSize;
+    seat.handSize = Math.max(normal, size);
+    try {
+      table.refill(seat);
+    } finally {
+      seat.handSize = normal;
+    }
     this.spendFiller(MULLIGAN);
     this.mulliganOpen = false;
     this.undoStack = [];

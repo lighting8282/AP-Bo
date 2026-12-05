@@ -356,11 +356,18 @@ class BoSession:
         if not self.pending(MULLIGAN):
             raise RuntimeError("You have no Mulligans.")
         seat = table.seat
+        # Redeal to the size the hand was. Bo Cards are dealt on top of
+        # hand_size, so refilling only to hand_size took them back out.
+        size = len(seat.hand)
         keep_wilds = seat.hand.count(WILD)
         table.draw_pile[:0] = [c for c in seat.hand if c != WILD]
         seat.hand = [WILD] * keep_wilds
         table.rng.shuffle(table.draw_pile)
-        table._refill(seat)
+        seat.hand_size, normal = max(seat.hand_size, size), seat.hand_size
+        try:
+            table._refill(seat)
+        finally:
+            seat.hand_size = normal
         self._spend_filler(MULLIGAN)
         self.mulligan_open = False
         self._undo = []
