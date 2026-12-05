@@ -8,11 +8,11 @@ import {
   SHRINK_STEP, BO_CARD, SPARE_WILD, STACKED_STOCK, STACK_STEP, STOCK_PLAYED_MILESTONES,
   STOCK_SHRINK, STORE_PRICES, TABLES, TABLE_COUNT, TIERS, gamesWonName, pilesName,
   stockPlayedName, storeGate, storeLocationName, tableLocationName, tableUnlock,
-} from "./data.js?v=e59d38d1";
-import { WILD } from "./cards.js?v=e59d38d1";
-import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=e59d38d1";
-import { PLAYING, Seat, Table } from "./engine.js?v=e59d38d1";
-import { Rng } from "./rng.js?v=e59d38d1";
+} from "./data.js?v=519dce81";
+import { WILD } from "./cards.js?v=519dce81";
+import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=519dce81";
+import { PLAYING, Seat, Table } from "./engine.js?v=519dce81";
+import { Rng } from "./rng.js?v=519dce81";
 
 export const PAYLOAD_VERSION = 1;
 export const HUMAN = 0;

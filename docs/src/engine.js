@@ -3,7 +3,7 @@
 //
 // A move source is ["hand", index], ["stock", 0] or ["discard", pile].
 
-import { MAX_RANK, WILD, cardName, shuffledDeck } from "./cards.js?v=e59d38d1";
+import { MAX_RANK, WILD, cardName, shuffledDeck } from "./cards.js?v=519dce81";
 
 export const BUILD_PILES = 4;
 export const MAX_DISCARD_PILES = 4;
@@ -210,9 +210,28 @@ export class Table {
 
   startTurn() {
     this.refill(this.seat);
-    if (!this.drawPile.length && !this.setAside.length && !this.seats.some((s) => s.hand.length)) {
+    if (!this.drawPile.length && !this.setAside.length
+        && !this.seats.some((s) => s.hand.length) && !this.anyoneCanPlay()) {
       this.state = STALLED;
     }
+  }
+
+  /**
+   * Whether any seat's stockpile or discard top fits a build pile. With the
+   * deck, the set-aside cards and every hand empty these are all that is left
+   * in play, and one of them can still finish a pile and refill the deck.
+   * Mirrors _anyone_can_play in engine.py.
+   */
+  anyoneCanPlay() {
+    for (const seat of this.seats) {
+      const tops = [seat.stockTop];
+      for (let p = 0; p < MAX_DISCARD_PILES; p += 1) tops.push(seat.discardTop(p));
+      for (const card of tops) {
+        if (card === null || card === undefined) continue;
+        for (let b = 0; b < BUILD_PILES; b += 1) if (this.fits(card, b)) return true;
+      }
+    }
+    return false;
   }
 
   refill(seat) {

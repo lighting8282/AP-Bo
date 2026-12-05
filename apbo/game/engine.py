@@ -229,9 +229,25 @@ class Table:
 
     def _start_turn(self) -> None:
         self._refill(self.seat)
-        if not self.draw_pile and not self.set_aside and not any(
-                s.hand for s in self.seats):
+        if (not self.draw_pile and not self.set_aside
+                and not any(s.hand for s in self.seats)
+                and not self._anyone_can_play()):
             self.state = State.STALLED
+
+    def _anyone_can_play(self) -> bool:
+        """Whether any seat's stockpile or discard top fits a build pile.
+
+        With the deck, the set-aside cards and every hand empty, these tops
+        are all that is left in play -- and one of them can still finish a
+        pile, which refills the deck. Calling the game before checking them
+        ended games somebody could still win as "nobody won".
+        """
+        for seat in self.seats:
+            tops = [seat.stock_top] + [pile[-1] for pile in seat.discards if pile]
+            if any(card is not None and self.fits(card, b)
+                   for card in tops for b in range(BUILD_PILES)):
+                return True
+        return False
 
     def _refill(self, seat: Seat) -> None:
         while len(seat.hand) < seat.hand_size:

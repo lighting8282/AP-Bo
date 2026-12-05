@@ -116,3 +116,25 @@ class TestEngine(unittest.TestCase):
         t.seat.hand = [7]
         with self.assertRaises(RuntimeError):
             t.play(("hand", 0), 0)
+
+
+class TestStall(unittest.TestCase):
+    """A game is only called when nobody can play anything at all."""
+
+    def bare(self, discard_top: int) -> Table:
+        # Deck, set-aside cards and every hand empty; build pile 1 needs a 12.
+        me, them = Seat("You", [5, 5]), Seat("Ada", [7, 7])
+        table = Table([me, them], random.Random(1))
+        table.builds[0] = list(range(1, 12))
+        them.discards[0] = [discard_top]
+        table.current = 1
+        table._start_turn()
+        return table
+
+    def test_a_playable_discard_top_keeps_the_game_going(self) -> None:
+        # It used to be called "nobody won" here, though Ada's 12 finishes the
+        # pile and refills the deck -- a loss, and a DeathLink, for nothing.
+        self.assertIs(self.bare(12).state, State.PLAYING)
+
+    def test_nothing_playable_anywhere_is_a_stall(self) -> None:
+        self.assertIs(self.bare(3).state, State.STALLED)
