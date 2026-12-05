@@ -1,0 +1,160 @@
+// The page itself, driven through a small fake DOM: enough of one for ui.js to
+// render, take clicks and keys, and run its opponents' timers.
+
+import { readFileSync } from "node:fs";
+
+let checks = 0;
+const failures = [];
+function ok(cond, what) {
+  checks += 1;
+  if (!cond) failures.push(what);
+}
+
+class El {
+  constructor(tag = "div", id = "") {
+    this.tagName = tag.toUpperCase();
+    this.id = id;
+    this.children = [];
+    this.parent = null;
+    this.listeners = {};
+    this.dataset = {};
+    this.attributes = {};
+    this.style = {};
+    this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
+    this.className = "";
+    this.value = "";
+    this.disabled = false;
+    this.hidden = false;
+    this.scrollTop = 0;
+    this.scrollHeight = 0;
+    this.clientHeight = 0;
+    this._text = "";
+  }
+  get textContent() {
+    return this._text + this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join("");
+  }
+  set textContent(v) {
+    this._text = String(v);
+    this.children = [];
+  }
+  set innerHTML(v) {
+    this.textContent = String(v).replace(/<[^>]*>/g, "");
+  }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n instanceof El) n.parent = this;
+      this.children.push(n);
+    }
+  }
+  replaceChildren(...nodes) {
+    this.children = [];
+    this.append(...nodes);
+  }
+  get elements() {
+    return this.children.filter((c) => c instanceof El);
+  }
+  get firstElementChild() {
+    return this.elements[0] ?? null;
+  }
+  get childElementCount() {
+    return this.elements.length;
+  }
+  remove() {
+    if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
+  }
+  setAttribute(k, v) {
+    this.attributes[k] = String(v);
+  }
+  addEventListener(type, fn) {
+    (this.listeners[type] ??= []).push(fn);
+  }
+  dispatch(type, extra = {}, target = this) {
+    const event = { target, preventDefault() {}, ...extra };
+    for (const fn of this.listeners[type] ?? []) fn(event);
+    if (this.parent) this.parent.dispatch(type, extra, target);
+    else if (this !== documentNode) documentNode.dispatch(type, extra, target);
+  }
+  click() {
+    this.dispatch("click");
+  }
+  matches(sel) {
+    return sel.split(",").some((part) => {
+      const m = part.trim().match(/^([a-z]*)(?:\[data-act(?:="([^"]+)")?\])?$/);
+      if (!m) return false;
+      const [, tag, act] = m;
+      if (tag && this.tagName !== tag.toUpperCase()) return false;
+      if (part.includes("[data-act") && !this.dataset.act) return false;
+      return !act || this.dataset.act === act;
+    });
+  }
+  closest(sel) {
+    for (let n = this; n instanceof El; n = n.parent) if (n.matches(sel)) return n;
+    return null;
+  }
+  querySelector(sel) {
+    for (const c of this.elements) {
+      if (c.matches(sel)) return c;
+      const deeper = c.querySelector(sel);
+      if (deeper) return deeper;
+    }
+    return null;
+  }
+}
+
+const documentNode = new El("body");
+const byId = new Map();
+globalThis.document = {
+  getElementById(id) {
+    if (!byId.has(id)) {
+      const node = new El("div", id);
+      documentNode.append(node);
+      byId.set(id, node);
+    }
+    return byId.get(id);
+  },
+  createElement: (tag) => new El(tag),
+  querySelector: (sel) => documentNode.querySelector(sel),
+  addEventListener: (type, fn) => documentNode.addEventListener(type, fn),
+};
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k),
+};
+globalThis.window = { confirm: () => true };
+globalThis.location = { search: "", protocol: "http:" };
+
+// The action buttons, as the page has them.
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+for (const [, act] of html.matchAll(/data-act="([^"]+)"/g)) {
+  const b = new El("button");
+  b.dataset.act = act;
+  document.getElementById("actions").append(b);
+}
+
+await import("../src/ui.js");
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const tableButtons = () => $("tables").elements;
+const logText = () => $("log").elements.map((n) => n.textContent);
+const action = (act) => document.querySelector(`[data-act="${act}"]`);
+
+$("free-play").click();
+await sleep(20);
+ok(tableButtons().length === 10 && !tableButtons()[0].disabled, "free play opens table 1");
+
+// -- opponents still moving when the session is replaced -----------------------
+$("speed").value = "40";
+tableButtons()[0].click();
+action("auto").click(); // plays your turn, then the opponents on a timer
+ok(tableButtons()[0].disabled, "tables are locked while the opponents move");
+$("new-run").click(); // a fresh free-play session, mid-run
+await sleep(300);
+ok(!tableButtons()[0].disabled,
+  "a reset while the opponents moved left every table disabled until a reload");
+
+for (const f of failures) console.log(`FAIL ${f}`);
+console.log(`ui: ${checks} checks, ${failures.length} failures`);
+process.exit(failures.length ? 1 : 0);

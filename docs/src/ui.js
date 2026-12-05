@@ -6,13 +6,13 @@
 // again sends it to the first pile it fits. A selected hand card plus a tap
 // on one of your discard piles discards it and ends the turn.
 
-import { WILD, cardFile, cardName } from "./cards.js?v=1c492b0a";
+import { WILD, cardFile, cardName } from "./cards.js?v=fcf56096";
 import {
   MULLIGAN, SPARE_WILD, STOCK_SHRINK, STORE_PRICES, TABLES, TIERS, describeTable,
-} from "./data.js?v=1c492b0a";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING, WON } from "./engine.js?v=1c492b0a";
-import { HUMAN } from "./session.js?v=1c492b0a";
-import { BoClient } from "./client.js?v=1c492b0a";
+} from "./data.js?v=fcf56096";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING, WON } from "./engine.js?v=fcf56096";
+import { HUMAN } from "./session.js?v=fcf56096";
+import { BoClient } from "./client.js?v=fcf56096";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -26,6 +26,7 @@ const ui = {
   selected: null,       // ["hand", i] | ["stock", 0] | ["discard", p]
   hint: null,           // the last hint, until anything else happens
   busy: false,          // opponents are moving
+  run: 0,               // which opponents' run owns `busy`
   eventCursor: 0,
   eventGame: -1,
 };
@@ -85,11 +86,19 @@ function attempt(fn) {
 async function runOpponents() {
   const s = session();
   const delay = Number($("speed").value);
+  const run = ++ui.run;
   ui.busy = true;
   render();
   while (s.table && s.table.state === PLAYING && s.table.current !== HUMAN) {
     if (delay) await new Promise((r) => setTimeout(r, delay));
-    if (s !== session()) return; // reconnected mid-turn
+    if (s !== session()) {
+      // Reconnected or reset mid-turn. Let go of `busy` unless a newer run
+      // holds it: returning with it set disabled every table and action
+      // until a reload.
+      if (ui.run === run) ui.busy = false;
+      render();
+      return;
+    }
     s.opponentStep();
     drainEvents();
     render();
