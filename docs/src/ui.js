@@ -6,13 +6,13 @@
 // again sends it to the first pile it fits. A selected hand card plus a tap
 // on one of your discard piles discards it and ends the turn.
 
-import { WILD, cardFile, cardName } from "./cards.js?v=fcf56096";
+import { WILD, cardFile, cardName } from "./cards.js?v=277e82c2";
 import {
   MULLIGAN, SPARE_WILD, STOCK_SHRINK, STORE_PRICES, TABLES, TIERS, describeTable,
-} from "./data.js?v=fcf56096";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING, WON } from "./engine.js?v=fcf56096";
-import { HUMAN } from "./session.js?v=fcf56096";
-import { BoClient } from "./client.js?v=fcf56096";
+} from "./data.js?v=277e82c2";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING, WON } from "./engine.js?v=277e82c2";
+import { HUMAN } from "./session.js?v=277e82c2";
+import { BoClient } from "./client.js?v=277e82c2";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -547,6 +547,10 @@ $("actions").addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.target.closest("input, select, textarea")) return;
   const key = event.key.toLowerCase();
+  const modified = event.ctrlKey || event.metaKey || event.altKey;
+  // Ctrl/Cmd+Z is undo. Any other chord is the browser's: Ctrl+A is select
+  // all, not "play my turn", and Ctrl+1..9 switches tabs.
+  if (modified && key !== "z") return;
   if (key === "escape") {
     ui.selected = null;
     render();

@@ -155,6 +155,20 @@ await sleep(300);
 ok(!tableButtons()[0].disabled,
   "a reset while the opponents moved left every table disabled until a reload");
 
+// -- shortcuts with a modifier belong to the browser -----------------------------
+$("speed").value = "0";
+tableButtons()[0].click();
+await sleep(20);
+const before = logText().length;
+documentNode.dispatch("keydown", { key: "a", ctrlKey: true });
+documentNode.dispatch("keydown", { key: "a", metaKey: true });
+documentNode.dispatch("keydown", { key: "1", ctrlKey: true });
+await sleep(20);
+ok(logText().length === before, "Ctrl/Cmd+A played the whole turn (select-all)");
+documentNode.dispatch("keydown", { key: "a" });
+await sleep(20);
+ok(logText().length > before, "a bare A still plays the turn");
+
 for (const f of failures) console.log(`FAIL ${f}`);
 console.log(`ui: ${checks} checks, ${failures.length} failures`);
 process.exit(failures.length ? 1 : 0);
