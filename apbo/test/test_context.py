@@ -153,6 +153,22 @@ class TestNothingCarriesToTheNextSlot(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.pending_locations, [12345])
         self.assertNotIn("LocationChecks", [m["cmd"] for m in ctx.sent])
 
+    async def test_a_reconnect_reads_out_the_first_game_again(self) -> None:
+        ctx = context()
+        connect(ctx, "A", 1)
+        ctx.session.set_items(["Table 1 Unlocked"])
+        ctx.session.start(1)
+        ctx.session.auto_turn()
+        ctx.report_events(quiet=True)
+        connect(ctx, "A", 1)  # CommonClient reconnected
+        ctx.session.set_items(["Table 1 Unlocked"])
+        ctx.session.start(1)
+        ctx.session.auto_turn()
+        ctx.feed.clear()
+        ctx.report_events(quiet=True)
+        self.assertGreater(len(ctx.session.table.events), 0)
+        self.assertEqual(len(ctx.feed), len(ctx.session.table.events))
+
     async def test_a_reconnect_to_the_same_slot_keeps_its_queue(self) -> None:
         ctx = context()
         connect(ctx, "A", 1)

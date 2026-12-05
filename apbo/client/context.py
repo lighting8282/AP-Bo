@@ -276,6 +276,9 @@ class BoContext(CommonContext):
                 self.save_pending = False
             self._queued_for = identity
             self.session = BoSession(args.get("slot_data", {}), random.Random())
+            # The new session numbers its games from 1 again, so the old
+            # cursor would match game 1 and skip its opening moves.
+            self._event_game, self._event_cursor = -1, 0
             self.session.reported = set(self.checked_locations)
             self.goal_sent = False
             self.restore_state = "needed"
