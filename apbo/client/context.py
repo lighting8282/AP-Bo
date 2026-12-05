@@ -223,6 +223,8 @@ class BoContext(CommonContext):
         #: does not send it the last slot's checks or death.
         self._room_seed: str | None = None
         self._queued_for: tuple | None = None
+        # The traps and fillers spent as of the last save.
+        self._spent_saved: tuple | None = None
 
     @property
     def save_key(self) -> str:
@@ -285,6 +287,7 @@ class BoContext(CommonContext):
             if stats is not None:
                 self.session.stats = stats
                 logger.info(f"Restored {stats.games_played} game(s), {stats.games_won} won.")
+            self._spent_saved = self._spent()
             self.restore_state = "done"
             self.after_action()
 
@@ -335,6 +338,17 @@ class BoContext(CommonContext):
         if new:
             self.pending_locations.extend(new)
             self.save_pending = True
+        # A trap sprung at the deal, a Mulligan or a Spare Wild is spent now,
+        # not when the game ends. The browser saves it at once; without this
+        # a closed or reconnected client gave the item back.
+        spent = self._spent()
+        if spent != self._spent_saved:
+            self._spent_saved = spent
+            self.save_pending = True
+
+    def _spent(self) -> tuple:
+        stats = self.session.stats
+        return dict(stats.traps_used), dict(stats.fillers_used)
 
     def on_deathlink(self, data: dict[str, Any]) -> None:
         super().on_deathlink(data)

@@ -86,6 +86,20 @@ class TestNothingCarriesToTheNextSlot(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.pending_locations, [])
         self.assertFalse(ctx.death_link_pending)
 
+    async def test_spending_a_filler_is_saved_at_once(self) -> None:
+        ctx = context()
+        connect(ctx, "A", 1)
+        ctx.on_package("Retrieved", {"keys": {ctx.save_key: None}})
+        ctx.save_pending = False
+        ctx.session.set_items(["Table 1 Unlocked", "Spare Wild"])
+        ctx.session.start(1)
+        ctx.session.spare_wild()
+        ctx.after_action()
+        self.assertTrue(ctx.save_pending)
+        ctx.save_pending = False
+        ctx.after_action()
+        self.assertFalse(ctx.save_pending)
+
     async def test_a_reconnect_to_the_same_slot_keeps_its_queue(self) -> None:
         ctx = context()
         connect(ctx, "A", 1)
