@@ -75,6 +75,19 @@ fx.mulligans.forEach((m, i) => {
   same(t.seat.hand.length, m.before.length, `mulligan ${i} keeps the hand size`);
 });
 
+{
+  // An empty hand on your turn: the deck ran dry.
+  const s = new BoSession({});
+  s.setItems(["Table 1 Unlocked"]);
+  const t = s.start(1);
+  t.seat.hand = [];
+  t.seat.stock = [5];
+  t.seat.discards = t.seat.discards.map(() => []);
+  t.drawPile = [];
+  t.setAside = [];
+  same(s.hint().text, "You have no cards to discard and nothing to play. Press Auto to pass.", "hint with an empty hand");
+}
+
 for (const f of failures.slice(0, 10)) console.log(`FAIL ${f}`);
 console.log(`session: ${checks} checks, ${failures.length} mismatches`);
 process.exit(failures.length ? 1 : 0);

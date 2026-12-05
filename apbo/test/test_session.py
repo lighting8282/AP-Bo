@@ -112,6 +112,14 @@ class TestSession(unittest.TestCase):
         s.earned()  # raised KeyError('Store Slot 0')
         self.assertIsNone(Stats.from_payload({**payload, "version": True}))
 
+    def test_hint_with_an_empty_hand(self) -> None:
+        s = session()
+        t = s.start(1)
+        t.seat.hand, t.seat.stock = [], [5]
+        t.seat.discards = [[] for _ in t.seat.discards]
+        t.draw_pile, t.set_aside = [], []
+        self.assertEqual(s.hint(), "You have no cards to discard and nothing to play. Press Auto to pass.")
+
     def test_tiers_respect_checks_per_table(self) -> None:
         s = BoSession({"checks_per_table": 1}, random.Random(1))
         s.stats.tables_won.add(1)

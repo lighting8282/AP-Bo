@@ -350,6 +350,10 @@ class BoSession:
                     else f"the top of discard pile {value + 1}")
             reaches = " -- it opens up your stockpile" if plan[-1][0] == "stock" and kind != "stock" else ""
             return f"Play {what} onto build {build + 1}{reaches}."
+        if not table.seat.hand:
+            # The deck ran dry: choose_discard has nothing to pick, and
+            # indexing the empty hand raised IndexError.
+            return "You have no cards to discard and nothing to play. Press Auto to pass."
         i, p = ai.choose_discard(table, "hard")
         return (f"Nothing worth playing. Discard your {table.seat.hand[i] or 'W'} "
                 f"onto discard pile {p + 1}.")

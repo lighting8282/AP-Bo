@@ -8,11 +8,11 @@ import {
   SHRINK_STEP, BO_CARD, SPARE_WILD, STACKED_STOCK, STACK_STEP, STOCK_PLAYED_MILESTONES,
   MAX_STORE_SLOTS, STOCK_SHRINK, STORE_PRICES, TABLES, TABLE_COUNT, TIERS, gamesWonName, pilesName,
   stockPlayedName, storeGate, storeLocationName, tableLocationName, tableUnlock,
-} from "./data.js?v=9eb68b71";
-import { WILD } from "./cards.js?v=9eb68b71";
-import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=9eb68b71";
-import { PLAYING, Seat, Table } from "./engine.js?v=9eb68b71";
-import { Rng } from "./rng.js?v=9eb68b71";
+} from "./data.js?v=f558d7ea";
+import { WILD } from "./cards.js?v=f558d7ea";
+import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=f558d7ea";
+import { PLAYING, Seat, Table } from "./engine.js?v=f558d7ea";
+import { Rng } from "./rng.js?v=f558d7ea";
 
 export const PAYLOAD_VERSION = 1;
 export const HUMAN = 0;
@@ -326,6 +326,8 @@ export class BoSession {
       const source = kind === "hand" ? ["hand", table.seat.hand.indexOf(value)] : [kind, value];
       return { text: `Play ${what} onto build ${build + 1}${reaches}.`, source, build };
     }
+    // The deck ran dry: there is nothing to discard ("Discard your undefined").
+    if (!table.seat.hand.length) return { text: "You have no cards to discard and nothing to play. Press Auto to pass." };
     const [i, p] = chooseDiscard(table, "hard");
     const card = table.seat.hand[i];
     return {
