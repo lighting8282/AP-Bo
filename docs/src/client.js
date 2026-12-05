@@ -5,10 +5,10 @@
 // on one slot. Nothing is saved until the restore has landed, or the empty
 // stats built on connect would overwrite the real ones.
 
-import { Client } from "../node_modules/archipelago.js/dist/index.js?v=7be90ae5";
+import { Client } from "../node_modules/archipelago.js/dist/index.js?v=1c492b0a";
 
-import { DISCARD_PILE, GAME_NAME, TABLE_COUNT, tableUnlock } from "./data.js?v=7be90ae5";
-import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=7be90ae5";
+import { DISCARD_PILE, GAME_NAME, TABLE_COUNT, tableUnlock } from "./data.js?v=1c492b0a";
+import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=1c492b0a";
 
 /** Free play is the printed game: every table open, four discard piles. */
 const FREE_PLAY_SLOT = Object.freeze({ goal: GOAL_ALL_TABLES, checks_per_table: 3, store_slots: 0 });

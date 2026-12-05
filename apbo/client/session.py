@@ -19,7 +19,7 @@ from ..data import (
     BASE_DISCARD_PILES, BASE_HAND_SIZE, DISCARD_PILE, GAMES_WON_MILESTONES, HAND_SIZE,
     LOCATION_NAME_TO_ID, LOCKED_DISCARD, MIN_STOCK, MULLIGAN, PILES_MILESTONES, RIVAL_WILD,
     SHRINK_STEP, BO_CARD, SPARE_WILD, STACK_STEP, STACKED_STOCK, STOCK_PLAYED_MILESTONES,
-    STOCK_SHRINK, STORE_PRICES, TABLE_COUNT, TABLE_UNLOCK, TIERS, AP_POINT, games_won_name,
+    MAX_STORE_SLOTS, STOCK_SHRINK, STORE_PRICES, TABLE_COUNT, TABLE_UNLOCK, TIERS, AP_POINT, games_won_name,
     piles_name, stock_played_name, store_gate, store_location_name, table_location_name,
 )
 from ..game import ai
@@ -72,7 +72,9 @@ class Stats:
     def from_payload(cls, data: Any) -> "Stats | None":
         """None for anything malformed: a payload is untrusted."""
         try:
-            if not isinstance(data, dict) or data.get("version") != PAYLOAD_VERSION:
+            # _is_int first: True == 1, and JS refuses a version of true.
+            version = data.get("version") if isinstance(data, dict) else None
+            if not _is_int(version) or version != PAYLOAD_VERSION:
                 return None
             # Strict, and the same rules as docs/src/session.js: a save is
             # untrusted, and both clients must refuse the same ones.
@@ -92,7 +94,10 @@ class Stats:
                 tables_piled=_tables(data.get("tables_piled", [])),
                 traps_used={str(k): int(v) for k, v in dict(data["traps_used"]).items()},
                 fillers_used={str(k): int(v) for k, v in dict(data["fillers_used"]).items()},
-                bought={b for b in data["bought"] if _is_int(b)},
+                # A slot outside the store is dropped: it indexed STORE_PRICES
+                # from the end (0) or past it (9), and has no location.
+                bought={b for b in data["bought"]
+                        if _is_int(b) and 1 <= b <= MAX_STORE_SLOTS},
                 history=[h for h in data.get("history", []) if isinstance(h, dict)][-50:],
             )
         except (KeyError, TypeError, ValueError):

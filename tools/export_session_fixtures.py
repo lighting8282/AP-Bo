@@ -95,6 +95,7 @@ def payloads() -> list[dict]:
              # No 2.0 case: JSON gives JS no way to tell it from 2, and
              # neither client ever writes one.
              {**good, "fillers_used": {"Mulligan": "2"}},
+             {**good, "bought": [0, 2, 9, -1, 8]}, {**good, "version": True},
              {k: v for k, v in good.items() if k not in ("tables_dominant", "tables_piled", "history")}]
     out = []
     for case in cases:

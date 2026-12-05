@@ -6,13 +6,13 @@ import {
   AP_POINT, BASE_DISCARD_PILES, BASE_HAND_SIZE, DISCARD_PILE, GAMES_WON_MILESTONES, HAND_SIZE,
   LOCATION_NAME_TO_ID, LOCKED_DISCARD, MIN_STOCK, MULLIGAN, PILES_MILESTONES, RIVAL_WILD,
   SHRINK_STEP, BO_CARD, SPARE_WILD, STACKED_STOCK, STACK_STEP, STOCK_PLAYED_MILESTONES,
-  STOCK_SHRINK, STORE_PRICES, TABLES, TABLE_COUNT, TIERS, gamesWonName, pilesName,
+  MAX_STORE_SLOTS, STOCK_SHRINK, STORE_PRICES, TABLES, TABLE_COUNT, TIERS, gamesWonName, pilesName,
   stockPlayedName, storeGate, storeLocationName, tableLocationName, tableUnlock,
-} from "./data.js?v=7be90ae5";
-import { WILD } from "./cards.js?v=7be90ae5";
-import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=7be90ae5";
-import { PLAYING, Seat, Table } from "./engine.js?v=7be90ae5";
-import { Rng } from "./rng.js?v=7be90ae5";
+} from "./data.js?v=1c492b0a";
+import { WILD } from "./cards.js?v=1c492b0a";
+import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=1c492b0a";
+import { PLAYING, Seat, Table } from "./engine.js?v=1c492b0a";
+import { Rng } from "./rng.js?v=1c492b0a";
 
 export const PAYLOAD_VERSION = 1;
 export const HUMAN = 0;
@@ -78,7 +78,8 @@ export class Stats {
     stats.tablesPiled = tableSet(data.tables_piled ?? []);
     stats.trapsUsed = { ...data.traps_used };
     stats.fillersUsed = { ...data.fillers_used };
-    stats.bought = new Set(data.bought.filter(Number.isInteger));
+    // A slot outside the store is dropped, as the Python client does.
+    stats.bought = new Set(data.bought.filter((b) => Number.isInteger(b) && b >= 1 && b <= MAX_STORE_SLOTS));
     stats.history = (data.history ?? [])
       .filter((h) => h && typeof h === "object" && !Array.isArray(h)).slice(-50);
     return stats;

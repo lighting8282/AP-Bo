@@ -103,6 +103,15 @@ class TestSession(unittest.TestCase):
         for junk in (None, [], {"version": 99}, {"version": 1, "games_won": "x"}):
             self.assertIsNone(Stats.from_payload(junk))
 
+    def test_payload_drops_slots_outside_the_store(self) -> None:
+        s = BoSession({"store_slots": 8}, random.Random(1))
+        payload = Stats(bought={2}).to_payload()
+        s.stats = Stats.from_payload({**payload, "bought": [0, 2, 9]})
+        self.assertEqual(s.stats.bought, {2})
+        self.assertEqual(s.points_left, s.points - 1)
+        s.earned()  # raised KeyError('Store Slot 0')
+        self.assertIsNone(Stats.from_payload({**payload, "version": True}))
+
     def test_tiers_respect_checks_per_table(self) -> None:
         s = BoSession({"checks_per_table": 1}, random.Random(1))
         s.stats.tables_won.add(1)
