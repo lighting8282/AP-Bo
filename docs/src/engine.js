@@ -3,7 +3,7 @@
 //
 // A move source is ["hand", index], ["stock", 0] or ["discard", pile].
 
-import { MAX_RANK, WILD, cardName, shuffledDeck } from "./cards.js?v=d94aea6c";
+import { MAX_RANK, WILD, cardName, shuffledDeck } from "./cards.js?v=fb7def3e";
 
 export const BUILD_PILES = 4;
 export const MAX_DISCARD_PILES = 4;
@@ -12,6 +12,7 @@ export const TURN_LIMIT = 600;
 export const PLAYING = "playing";
 export const WON = "won";
 export const STALLED = "stalled";
+export const FORFEITED = "forfeited"; // a player gave up; only the client session sets it
 
 export class Seat {
   constructor(name, stock = [], { handSize = 5, discardSlots = MAX_DISCARD_PILES } = {}) {
@@ -59,6 +60,9 @@ export class Table {
     this.events = [];
     this.refills = 0;
     this.passes = 0; // turns in a row that ended in a pass with no card played
+    // Wilds a seat can still add to its hand from outside the deck (the Spare
+    // Wild item). A seat holding one can always play. Mirrors engine.py.
+    this.reservedWilds = {};
   }
 
   static deal(rng, seats, stockSizes, { wilds = 18, bonusWilds = {} } = {}) {
@@ -87,6 +91,7 @@ export class Table {
     copy.builds = this.builds.map((b) => [...b]);
     copy.setAside = [...this.setAside];
     copy.events = [...this.events];
+    copy.reservedWilds = { ...this.reservedWilds };
     return copy;
   }
 
@@ -156,7 +161,7 @@ export class Table {
     if (card === WILD) seat.wildsPlayed += 1;
     const shown = card === WILD ? `W as ${value}` : String(value);
     const where = { hand: "hand", stock: "stockpile", discard: "a discard pile" }[kind];
-    this.log(`plays ${shown} from ${where} onto build ${build + 1}`);
+    this.log(`plays ${shown} from ${where} onto build pile ${build + 1}`);
     this.passes = 0;
 
     if (value === MAX_RANK) {
@@ -187,7 +192,7 @@ export class Table {
     if (!this.canDiscardTo(pile)) throw new Error(`Discard pile ${pile + 1} is locked.`);
     const [card] = seat.hand.splice(handIndex, 1);
     seat.discards[pile].push(card);
-    this.log(`discards ${cardName(card)} to pile ${pile + 1}`);
+    this.log(`discards ${cardName(card)} to discard pile ${pile + 1}`);
     this.passes = 0;
     this.endTurn();
     return card;
@@ -230,6 +235,7 @@ export class Table {
    * Mirrors _anyone_can_play in engine.py.
    */
   anyoneCanPlay() {
+    if (Object.values(this.reservedWilds).some((n) => n)) return true;
     for (const seat of this.seats) {
       const tops = [seat.stockTop];
       for (let p = 0; p < MAX_DISCARD_PILES; p += 1) tops.push(seat.discardTop(p));

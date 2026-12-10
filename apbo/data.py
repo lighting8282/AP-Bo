@@ -21,9 +21,11 @@ HAND_SIZE = "Hand Size Upgrade"
 BO_CARD = "Bo Card"
 STOCK_SHRINK = "Stockpile Shrink"
 
-#: The four items that make a table winnable. Logic counts them together:
-#: measured, each is worth roughly the same to the win rate, so asking for
-#: "any N of these" is honest and gives fill far more freedom than naming one.
+#: The four items that make a table winnable. Logic counts them together,
+#: as "any N of these", which gives fill far more freedom than naming one.
+#: They are not worth the same (Stockpile Shrink helps most), and Bo Cards
+#: are capped in the count (BO_CARD_POWER_CAP) so the weakest mix logic can
+#: accept still wins well above no items.
 POWER_ITEMS = [DISCARD_PILE, HAND_SIZE, BO_CARD, STOCK_SHRINK]
 
 STACKED_STOCK = "Stacked Stockpile"
@@ -51,6 +53,11 @@ STACK_STEP = 3
 
 #: Hard caps on how many copies of each power item can be useful.
 POWER_CAPS = {DISCARD_PILE: 2, HAND_SIZE: 2, BO_CARD: 4, STOCK_SHRINK: 3}
+#: Logic counts at most this many Bo Cards toward power. A wild you keep
+#: takes a hand slot on later refills, and the hard AI (which plays your seat
+#: for Auto and Hint) holds wilds back, so past two they stop helping: 2
+#: Extra Discard Piles + 4 Bo Cards won Table 10 no more often than no items.
+BO_CARD_POWER_CAP = 2
 
 ITEM_NAME_TO_ID = {
     **{TABLE_UNLOCK.format(t): t for t in range(1, TABLE_COUNT + 1)},
@@ -69,7 +76,7 @@ ITEM_NAME_TO_ID = {
 #: Per-table checks, most earnable first: `checks_per_table` takes a prefix.
 #:   Pile Completed  finish a build pile (play its 12) at that table
 #:   Won             empty your stockpile first
-#:   Dominant        win while every opponent still holds half their stockpile
+#:   Dominant        win while every opponent still holds a third of their stockpile
 TIERS = ["Pile Completed", "Won", "Dominant"]
 
 #: Cumulative checks across every table. They gate on nothing, which is what

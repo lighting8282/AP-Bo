@@ -47,6 +47,7 @@ class El {
     }
   }
   replaceChildren(...nodes) {
+    this._text = ""; // as a real DOM: the old text node goes too
     this.children = [];
     this.append(...nodes);
   }
@@ -168,6 +169,18 @@ ok(logText().length === before, "Ctrl/Cmd+A played the whole turn (select-all)")
 documentNode.dispatch("keydown", { key: "a" });
 await sleep(20);
 ok(logText().length > before, "a bare A still plays the turn");
+
+// -- refusals and results show next to the hand, not only in the log ---------
+$("speed").value = "0";
+tableButtons()[0].click();
+await sleep(20);
+$("builds").elements[0].elements[1].click(); // a build pile, with nothing selected
+ok($("prompt").textContent.startsWith("Select a card first"),
+  "a tap on a build pile with nothing selected showed nothing next to the hand");
+action("forfeit").click();
+await sleep(20);
+ok($("prompt").textContent.startsWith("You forfeited Table 1. It counts as a loss."),
+  `a forfeit read as a called game: ${$("prompt").textContent}`);
 
 for (const f of failures) console.log(`FAIL ${f}`);
 console.log(`ui: ${checks} checks, ${failures.length} failures`);

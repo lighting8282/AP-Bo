@@ -35,6 +35,7 @@ class State(Enum):
     PLAYING = "playing"
     WON = "won"          # winner holds the seat index
     STALLED = "stalled"  # deck exhausted or turn limit hit; nobody wins
+    FORFEITED = "forfeited"  # a player gave up; only the client session sets it
 
 
 @dataclass
@@ -89,6 +90,10 @@ class Table:
         self.refills = 0
         #: Turns in a row that ended in a pass with no card played.
         self.passes = 0
+        #: Wilds a seat can still add to its hand from outside the deck (the
+        #: Spare Wild item). A seat holding one can always play, so the game
+        #: must not be called before it gets the chance.
+        self.reserved_wilds: dict[int, int] = {}
 
     # -- setup -------------------------------------------------------------
     @classmethod
@@ -177,7 +182,7 @@ class Table:
             seat.wilds_played += 1
         shown = f"W as {value}" if card == WILD else str(value)
         where = {"hand": "hand", "stock": "stockpile", "discard": "a discard pile"}[kind]
-        self._log(f"plays {shown} from {where} onto build {build + 1}")
+        self._log(f"plays {shown} from {where} onto build pile {build + 1}")
         self.passes = 0
 
         if value == MAX_RANK:
@@ -209,7 +214,7 @@ class Table:
             raise RuntimeError(f"Discard pile {pile + 1} is locked.")
         card = seat.hand.pop(hand_index)
         seat.discards[pile].append(card)
-        self._log(f"discards {card_name(card)} to pile {pile + 1}")
+        self._log(f"discards {card_name(card)} to discard pile {pile + 1}")
         self.passes = 0
         self._end_turn()
         return card
@@ -250,6 +255,8 @@ class Table:
         pile, which refills the deck. Calling the game before checking them
         ended games somebody could still win as "nobody won".
         """
+        if any(self.reserved_wilds.values()):
+            return True
         for seat in self.seats:
             tops = [seat.stock_top] + [pile[-1] for pile in seat.discards if pile]
             if any(card is not None and self.fits(card, b)

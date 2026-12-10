@@ -9,8 +9,8 @@ class Goal(Choice):
     """
     What finishes your game.
 
-    table_ten:  win at Table 10, the three-hard-opponent, 30-card table.
-    all_tables: win at every one of the ten tables.
+    table_ten:  win at Table 10 (3 hard opponents, 30-card stockpiles).
+    all_tables: win at every one of the 10 tables.
     games_won:  win `games_to_win` games, at any tables.
     """
     display_name = "Goal"
@@ -39,11 +39,11 @@ class StartingTables(Range):
 
 class ChecksPerTable(Range):
     """
-    How many checks each table holds. A prefix of:
+    How many checks each table holds, in this order:
 
     1: complete a build pile there
     2: also win there
-    3: also win while every opponent still holds half their stockpile
+    3: also win while every opponent still holds at least a third of their stockpile
     """
     display_name = "Checks Per Table"
     range_start = 1
@@ -52,7 +52,7 @@ class ChecksPerTable(Range):
 
 
 class DiscardPileItems(Range):
-    """You start with two discard piles; each item opens another (max four)."""
+    """You start with 2 discard piles; each item opens another (max 4)."""
     display_name = "Extra Discard Pile Items"
     range_start = 0
     range_end = 2
@@ -60,7 +60,7 @@ class DiscardPileItems(Range):
 
 
 class HandSizeItems(Range):
-    """Each item adds one card to your hand (base five)."""
+    """Each item adds 1 card to your hand (base 5)."""
     display_name = "Hand Size Upgrade Items"
     range_start = 0
     range_end = 2
@@ -68,8 +68,9 @@ class HandSizeItems(Range):
 
 
 class BoCardItems(Range):
-    """Each item deals you a wild Bo card at the start of every game,
-    on top of your hand size."""
+    """Each item deals you a wild Bo card at the start of every game, on top
+    of your hand size. Later refills only fill up to your hand size, so a wild
+    you keep takes a hand slot. Logic counts at most 2 of these toward power."""
     display_name = "Bo Card Items"
     range_start = 0
     range_end = 4
@@ -77,7 +78,7 @@ class BoCardItems(Range):
 
 
 class StockShrinkItems(Range):
-    """Each item takes two cards off your stockpile (never below five).
+    """Each item takes 2 cards off your stockpile (never below 5).
     Opponents' stockpiles are unaffected."""
     display_name = "Stockpile Shrink Items"
     range_start = 0
@@ -90,9 +91,10 @@ class TrapChance(Range):
     Percentage chance that any filler item is replaced by a trap. Traps apply
     to your next game only:
 
-    Stacked Stockpile: three extra cards on your stockpile
-    Locked Discard:    one of your discard piles is closed
-    Rival Wild:        every opponent starts with a wild in hand
+    Stacked Stockpile: 3 extra cards on your stockpile
+    Locked Discard:    one of your discard piles is locked
+    Rival Wild:        every opponent starts with a wild in hand (easy
+                       opponents never play one from hand)
     """
     display_name = "Trap Chance"
     range_start = 0
@@ -101,7 +103,8 @@ class TrapChance(Range):
 
 
 class StoreSlots(Range):
-    """How many checks the store sells for AP Points. 0 turns it off."""
+    """How many checks the store sells for AP Points. 0 turns it off. The
+    generator may lower this if the required items don't fit."""
     display_name = "Store Slots"
     range_start = 0
     range_end = MAX_STORE_SLOTS
@@ -109,8 +112,9 @@ class StoreSlots(Range):
 
 
 class BoDeathLink(DeathLink):
-    """A death is a lost game. When someone else dies, your current game is
-    forfeited; when you lose a game, everyone linked dies."""
+    """A death is a lost game: an opponent wins, or you forfeit. A game called
+    with nobody out is not a loss and sends no death. When someone else dies,
+    your current game is forfeited; when you lose a game, everyone linked dies."""
 
 
 @dataclass

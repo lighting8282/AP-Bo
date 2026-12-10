@@ -3,20 +3,24 @@
 Tables replace Phase 10's phases as the thing Archipelago unlocks. They are
 not ordered by number in difficulty -- see rules.py for the measured tiers.
 
-Measured win rates for the human seat (played by the hard AI), 150 games
-each; "base" is no items with two discard piles, "full" is every power item:
+Measured win rates for the human seat (played by the hard AI), 300 games
+each, by tools/measure_tables.py; "base" is no items with two discard piles,
+"full" is every power item at its cap (4 discard piles, hand 7, 4 Bo Cards,
+3 Stockpile Shrinks). Dominant is a win with every opponent still holding at
+least a third of their stockpile:
 
-    table  seats            stock   base   full
-      1    1 easy             10    100%   100%
-      2    2 easy             10     97%   100%
-      3    1 normal           10     51%    97%
-      4    3 easy             15     85%   100%
-      5    2 normal           15     33%    91%
-      6    1 hard             15     38%    95%
-      7    3 normal           20     25%    84%
-      8    2 hard             20     31%    79%
-      9    3 hard             25     22%    79%
-     10    3 hard             30     27%    76%
+                                     won            dominant
+    table  seats            stock   base   full    base   full
+      1    1 easy             10     99%   100%     97%   100%
+      2    2 easy             10     97%   100%     84%    99%
+      3    1 normal           10     53%    97%     35%    91%
+      4    3 easy             15     84%   100%     77%    99%
+      5    2 normal           15     34%    91%     20%    79%
+      6    1 hard             15     44%    96%     24%    83%
+      7    3 normal           20     26%    79%      8%    51%
+      8    2 hard             20     34%    87%     11%    66%
+      9    3 hard             25     24%    83%      4%    47%
+     10    3 hard             30     23%    76%      3%    39%
 """
 
 from __future__ import annotations

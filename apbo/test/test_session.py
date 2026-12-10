@@ -118,7 +118,7 @@ class TestSession(unittest.TestCase):
         t.seat.hand, t.seat.stock = [], [5]
         t.seat.discards = [[] for _ in t.seat.discards]
         t.draw_pile, t.set_aside = [], []
-        self.assertEqual(s.hint(), "You have no cards to discard and nothing to play. Press Auto to pass.")
+        self.assertEqual(s.hint(), "You have no cards to discard and nothing to play. Use Auto turn (/auto) to pass.")
 
     def test_tiers_respect_checks_per_table(self) -> None:
         s = BoSession({"checks_per_table": 1}, random.Random(1))
@@ -129,6 +129,77 @@ class TestSession(unittest.TestCase):
         s = session()
         s.start(3)
         self.assertTrue(s.hint())
+
+
+    def test_dominant_is_a_third_of_the_stockpile(self) -> None:
+        # Table 10: 30-card stockpiles, so 10 left is Dominant and 9 is not.
+        for left, dominant in ((10, True), (9, False)):
+            s = BoSession({"checks_per_table": 3}, random.Random(2))
+            s.set_items(["Table 10 Unlocked"])
+            t = s.start(10)
+            for seat in t.seats[1:]:
+                seat.stock = seat.stock[:30]
+            t.seats[2].stock = t.seats[2].stock[:left]
+            t.state, t.winner = State.WON, HUMAN
+            self.assertEqual(s.settle().dominant, dominant, left)
+
+    def test_a_called_game_is_not_a_loss(self) -> None:
+        s = session()
+        t = s.start(1)
+        t.state = State.STALLED
+        r = s.settle()
+        self.assertTrue(r.called)
+        self.assertFalse(r.lost)
+        self.assertEqual(s.stats.games_played, 0)
+        self.assertEqual(str(r), "Table 1: nobody could finish, so the game was called. "
+                                 "It doesn't count as a loss.")
+
+    def test_a_forfeit_is_reported_as_one(self) -> None:
+        s = session()
+        s.start(1)
+        s.forfeit()
+        r = s.settle()
+        self.assertTrue(r.lost)
+        self.assertEqual(s.stats.games_played, 1)
+        self.assertEqual(str(r), "You forfeited Table 1. It counts as a loss.")
+
+    def test_a_spare_wild_keeps_a_dry_game_going(self) -> None:
+        # Deck dry, every hand empty, nothing fits: the game used to be called
+        # before you could spend the Spare Wild that would have kept it going.
+        def dry(items: list[str]) -> Table:
+            s = BoSession({}, random.Random(4))
+            s.set_items(items)
+            t = s.start(1)
+            for seat in t.seats:
+                seat.hand, seat.discards = [], [[] for _ in seat.discards]
+            t.seats[0].stock, t.seats[1].stock = [5], [7, 9]
+            t.builds = [[1, 2, 3] for _ in t.builds]
+            t.draw_pile, t.set_aside = [], []
+            t.current, t.passes = 1, 0
+            s._sync_reserve()
+            t._start_turn()
+            return t
+
+        self.assertIs(dry(["Table 1 Unlocked", "Spare Wild"]).state, State.PLAYING)
+        self.assertIs(dry(["Table 1 Unlocked"]).state, State.STALLED)
+
+    def test_hint_names_a_legal_play_it_would_not_make(self) -> None:
+        s = session()
+        t = s.start(1)
+        t.current = HUMAN
+        t.seat.hand, t.seat.stock = [], [9]
+        t.seat.discards = [[] for _ in t.seat.discards]
+        t.seat.discards[0] = [0]
+        t.builds = [[1, 2, 3] for _ in t.builds]
+        t.draw_pile, t.set_aside = [], []
+        self.assertEqual(s.hint(), "Nothing worth playing (you could still play the top of discard "
+                                   "pile 1 onto build pile 1). Use Auto turn (/auto) to pass.")
+
+    def test_power_counts_two_bo_cards_at_most(self) -> None:
+        s = session()
+        s.set_items(["Bo Card"] * 4 + ["Extra Discard Pile"] * 2)
+        self.assertEqual(s.power, 4)
+        self.assertEqual(s.bonus_wilds, 4)  # the game still deals all four
 
 
 class TestEngine(unittest.TestCase):

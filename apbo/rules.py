@@ -2,19 +2,22 @@
 
 A table's unlock only seats you; what the measurements gate is *winning*
 there, so requirements live on the locations. Power is counted across all
-four power items together -- in simulation each copy moved win rates by a
-similar amount, so "any N of them" is the honest rule and leaves fill free.
+four power items together, "any N of them", which leaves fill free. The
+items are not worth the same: measured at the counts below, the weakest mix
+was Bo Card heavy (2 Extra Discard Piles + 4 Bo Cards won Table 10 no more
+often than no items at all), so only BO_CARD_POWER_CAP Bo Cards count.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from rule_builder.rules import Has, HasAll, HasFromList, Rule
+from rule_builder.rules import And, Has, HasAll, HasAny, HasFromList, Or, Rule
 
 from .data import (
-    AP_POINT, POWER_ITEMS, TABLE_COUNT, TABLE_UNLOCK, store_gate, store_location_name,
-    table_location_name,
+    AP_POINT, BO_CARD, BO_CARD_POWER_CAP, GAMES_WON_MILESTONES, PILES_MILESTONES, POWER_ITEMS,
+    STOCK_PLAYED_MILESTONES, TABLE_COUNT, TABLE_UNLOCK, games_won_name, piles_name,
+    stock_played_name, store_gate, store_location_name, table_location_name,
 )
 from .options import Goal
 
@@ -22,8 +25,8 @@ if TYPE_CHECKING:
     from .world import BoWorld
 
 #: Power needed to *win* at each table. Base win rates (no items): 1, 2, 4
-#: are 85%+, 3 and 6 are ~45%, 5, 7, 8 ~30%, 9 and 10 ~25% with a much
-#: steeper fall-off on the Dominant tier.
+#: are 84%+, 3 and 6 are ~45-55%, 5, 7, 8 ~25-35%, 9 and 10 ~25% with a much
+#: steeper fall-off on the Dominant tier (see game/tables.py).
 WIN_POWER = {1: 0, 2: 0, 4: 0, 3: 2, 6: 2, 5: 4, 7: 4, 8: 4, 9: 6, 10: 6}
 #: Dominant asks for this much more on top.
 DOMINANT_EXTRA = 2
@@ -33,9 +36,35 @@ MAX_POWER_NEEDED = max(WIN_POWER.values()) + DOMINANT_EXTRA
 
 EASY_TABLES = frozenset(t for t, p in WIN_POWER.items() if p == 0)
 
+#: The long milestones: at the starting tables these took 10-23 games each,
+#: yet sat in sphere 1 and could hold key items. Logic wants 2 power or a
+#: table you did not start with before it asks for them.
+LONG_MILESTONE_POWER = 2
+LONG_MILESTONES = (
+    [games_won_name(n) for n in GAMES_WON_MILESTONES if n >= 12]
+    + [stock_played_name(n) for n in STOCK_PLAYED_MILESTONES if n >= 150]
+    + [piles_name(n) for n in PILES_MILESTONES if n >= 15]
+)
+
+#: The power items other than the capped Bo Card.
+_UNCAPPED = [name for name in POWER_ITEMS if name != BO_CARD]
+
 
 def power(count: int) -> Rule | None:
-    return HasFromList(*POWER_ITEMS, count=count) if count else None
+    """At least `count` power, with at most BO_CARD_POWER_CAP Bo Cards in it:
+    the other items cover the rest of the count."""
+    if count <= 0:
+        return None
+    options: list[Rule] = []
+    for bo in range(min(BO_CARD_POWER_CAP, count) + 1):
+        rest = count - bo
+        parts: list[Rule] = []
+        if rest:
+            parts.append(HasFromList(*_UNCAPPED, count=rest))
+        if bo:
+            parts.append(Has(BO_CARD, count=bo))
+        options.append(parts[0] if len(parts) == 1 else And(*parts))
+    return options[0] if len(options) == 1 else Or(*options)
 
 
 def tier_requirement(table: int, tier: str) -> Rule | None:
@@ -56,6 +85,14 @@ def set_all_rules(world: BoWorld) -> None:
         rule = power(WIN_POWER[t])
         if rule is not None:
             world.set_rule(world.get_location(f"Table {t} Won (event)"), rule)
+
+    later_tables = [TABLE_UNLOCK.format(t) for t in range(1, TABLE_COUNT + 1)
+                    if t not in world.starting_tables]
+    long_rule: Rule = power(LONG_MILESTONE_POWER)
+    if later_tables:
+        long_rule = Or(long_rule, HasAny(*later_tables))
+    for name in LONG_MILESTONES:
+        world.set_rule(world.get_location(name), long_rule)
 
     for slot in range(1, int(world.options.store_slots) + 1):
         world.set_rule(world.get_location(store_location_name(slot)),

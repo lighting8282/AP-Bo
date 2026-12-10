@@ -7,14 +7,14 @@
 <meta name="description" content="AP Bo for Archipelago, in the browser. Connect to a multiworld room or just play.">
 <title>AP Bo</title>
 <link rel="icon" href="assets/cards/wild.png">
-<link rel="stylesheet" href="style.css?v=d94aea6c">
+<link rel="stylesheet" href="style.css?v=fb7def3e">
 </head>
 <body>
 <header>
   <div class="bar">
     <h1>AP Bo</h1>
     <span id="status" role="status">not connected</span>
-    <button type="button" id="edit-connection" class="small" hidden>Change</button>
+    <button type="button" id="edit-connection" class="small" hidden title="Change the room, or switch to free play">Connection…</button>
   </div>
   <form id="connect" autocomplete="off">
     <input id="url" value="archipelago.gg:38281" aria-label="Server address" inputmode="url">
@@ -22,6 +22,7 @@
     <input id="password" type="password" placeholder="Password" aria-label="Password">
     <button type="submit" id="connect-button">Connect</button>
     <span class="or">or <button type="button" id="free-play">Just play</button></span>
+    <button type="button" id="cancel-edit" class="small" hidden>Cancel</button>
   </form>
 </header>
 
@@ -33,35 +34,36 @@
     <h2>Build piles <small id="pile-info"></small></h2>
     <div id="builds" class="row builds"></div>
 
-    <h2>Your stockpile &amp; discard piles</h2>
+    <h2>Your stockpile and discard piles</h2>
     <div id="mine" class="row mine"></div>
 
     <h2>Your hand <small>tap to select, tap again to auto-place</small></h2>
     <div id="hand" class="row hand"></div>
 
     <p id="prompt" aria-live="polite"></p>
+    <p id="recap" aria-live="polite"></p>
 
     <div id="actions" class="actions">
-      <button type="button" data-act="hint" title="H">Hint</button>
-      <button type="button" data-act="undo" title="U / Ctrl+Z">Undo</button>
-      <button type="button" data-act="auto" title="A">Auto turn</button>
-      <button type="button" data-act="autogame">Auto game</button>
-      <button type="button" data-act="mulligan">Mulligan</button>
-      <button type="button" data-act="wild">Spare Wild</button>
-      <button type="button" data-act="autostock" aria-pressed="false">Auto-stock</button>
-      <button type="button" data-act="forfeit">Forfeit</button>
+      <button type="button" data-act="hint" title="Hint (H): suggest a move">Hint</button>
+      <button type="button" data-act="undo" title="Undo (U or Ctrl+Z)">Undo</button>
+      <button type="button" data-act="auto" title="Auto turn (A): the computer plays your turn">Auto turn</button>
+      <button type="button" data-act="autogame" title="The computer plays the rest of this game">Auto game</button>
+      <button type="button" data-act="mulligan" title="Redraw your opening hand, before your first move. Mulligans are items from the room.">Mulligan</button>
+      <button type="button" data-act="wild" title="Add a wild to your hand, any time on your turn. Spare Wilds are items from the room.">Spare Wild</button>
+      <button type="button" data-act="autostock" aria-pressed="false" title="Play your stockpile card by itself whenever a number fits. Wilds still wait for you.">Auto-stock</button>
+      <button type="button" data-act="forfeit" title="Give up this game. It counts as a loss.">Forfeit</button>
     </div>
 
-    <h2>Tables <small>P pile · W won · D dominant</small></h2>
+    <h2>Tables <small id="tables-legend">P pile · W won · D dominant</small></h2>
     <div id="tables" class="tables"></div>
     <div id="store" class="store"></div>
 
     <div class="prefs">
-      <label>Opponent speed
+      <label>Pause between opponents
         <select id="speed">
-          <option value="0">Instant</option>
-          <option value="350" selected>Normal</option>
-          <option value="800">Slow</option>
+          <option value="0">None</option>
+          <option value="350" selected>Short</option>
+          <option value="800">Long</option>
         </select>
       </label>
       <button type="button" id="new-run" class="small" hidden>Reset free-play stats</button>
@@ -71,7 +73,7 @@
   <aside id="side">
     <details id="log-wrap" open>
       <summary>Log <small>your table and the rest of the room</small></summary>
-      <div id="log" class="log" aria-live="polite"></div>
+      <div id="log" class="log"></div>
       <form id="say" autocomplete="off" hidden>
         <input id="say-text" placeholder="Chat or !command" aria-label="Message the room">
         <button type="submit" class="small">Send</button>
@@ -84,11 +86,23 @@
       <p>Tap a card to select it; the piles it fits glow green. Tap one to play it, or tap
         the selected card again to send it to the first pile that fits. To end your turn,
         select a hand card and tap one of your discard piles.</p>
-      <p>Keys: 1-9 hand · S stockpile · H hint · U undo · A auto turn · Esc deselect.</p>
+      <p>A 12 completes a build pile: it is set aside and shuffled back into the deck when the
+        deck runs out. If you play your hand empty, it is refilled at once.</p>
+      <p>Your stockpile and discard tops glow when they fit a build pile. Auto-stock plays your
+        stockpile number card by itself whenever it fits.</p>
+      <p>Each table shows its opponents, stockpile size and your checks there: P a build pile
+        completed, W won, D dominant (won while every opponent still held at least a third of
+        their stockpile), and a dot for one not done yet.</p>
+      <p>From a room you can also get Mulligans (redraw your opening hand before your first
+        move), Spare Wilds (add a wild to your hand on your turn) and traps such as Locked
+        Discard, which locks one of your discard piles for a game. The store sells checks
+        for AP Points.</p>
+      <p>Keys: 1-9, 0 and - hand cards · S stockpile · Shift+1-4 discard piles · B then 1-4
+        build piles · H hint · U undo · A auto turn · Esc deselect.</p>
     </details>
   </aside>
 </main>
 
-<script type="module" src="src/ui.js?v=d94aea6c"></script>
+<script type="module" src="src/ui.js?v=fb7def3e"></script>
 </body>
 </html>

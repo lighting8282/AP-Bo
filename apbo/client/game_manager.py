@@ -7,8 +7,9 @@ and end the turn. Clicking a selected card again plays it to the first build
 pile it fits. Everything still runs through the typed commands, so the
 buttons and the console cannot disagree.
 
-Keyboard (when the command line is not focused): 1-7 select a hand card,
-S the stockpile, H hint, U undo, A auto-turn, Esc clear the selection.
+Keyboard (when the command line is not focused): 1-9, 0 and - select hand
+cards 1-11, S the stockpile, Shift+1-4 a discard pile, B then 1-4 a build
+pile, H hint, U undo, A auto-turn, Esc clear the selection.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from kvui import GameManager
 from kivy.clock import Clock
 from kivy.core.image import Image as CoreImage
 from kivy.core.window import Window
+from kivy.utils import escape_markup
 from kivy.graphics import Color, Rectangle
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
@@ -31,9 +33,13 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.image import Image
 from kivy.uix.label import Label
 from kivy.uix.layout import Layout
+from kivy.uix.popup import Popup
 from kivy.uix.widget import Widget
 
-from ..data import GAME_NAME, MULLIGAN, STORE_PRICES, SPARE_WILD, STOCK_SHRINK, TABLE_COUNT, TIERS
+from ..data import (
+    GAME_NAME, LOCKED_DISCARD, MULLIGAN, RIVAL_WILD, SPARE_WILD, STACKED_STOCK, STOCK_SHRINK,
+    STORE_PRICES, TABLE_COUNT, TIERS,
+)
 from ..game.cards import WILD, card_filename, card_name
 from ..game.engine import BUILD_PILES, MAX_DISCARD_PILES, State
 from ..game.tables import TABLES
@@ -49,6 +55,7 @@ SMALL_W = SMALL_H * 2 // 3
 
 SELECTED = (1.0, 0.85, 0.25, 1)
 TARGET = (0.30, 0.85, 0.45, 1)
+PLAYABLE = (0.22, 0.42, 0.28, 1)  # this card fits a build pile
 NEUTRAL = (0.16, 0.16, 0.19, 1)
 LOCKED = (0.35, 0.12, 0.12, 1)
 
@@ -69,7 +76,7 @@ def texture_for(filename: str):
 
 
 class Framed(BoxLayout):
-    """A box with a coloured backdrop, used as the highlight around a card."""
+    """A box with a colored backdrop, used as the highlight around a card."""
 
     def __init__(self, color=NEUTRAL, **kwargs) -> None:
         super().__init__(padding=3, **kwargs)
@@ -117,6 +124,8 @@ class BoView(BoxLayout):
         self.selected: tuple[str, int] | None = None
         self.hint_text = ""
         self._signature = None
+        #: B was pressed: the next 1-4 picks a build pile.
+        self._build_key = False
 
         left = BoxLayout(orientation="vertical", spacing=4)
         self.header = Label(markup=True, size_hint_y=None, height=24, halign="left",
@@ -129,18 +138,19 @@ class BoView(BoxLayout):
         self.builds = BoxLayout(size_hint_y=None, height=CARD_H + 26, spacing=8)
         self.mine = BoxLayout(size_hint_y=None, height=CARD_H + 26, spacing=8)
         self.hand = BoxLayout(size_hint_y=None, height=CARD_H + 8, spacing=4)
-        self.status = Label(markup=True, size_hint_y=None, height=22, halign="left",
+        # Two lines: news (a refusal, a trap, a result) above the prompt.
+        self.status = Label(markup=True, size_hint_y=None, height=40, halign="left",
                             valign="middle", font_size="14sp")
         self.status.bind(size=lambda w, _: setattr(w, "text_size", w.size))
         self.actions = BoxLayout(size_hint_y=None, height=36, spacing=4)
         self.tables = GridLayout(cols=TABLE_COUNT, spacing=3, size_hint_y=None, height=46)
         self.store = BoxLayout(size_hint_y=None, height=0, spacing=3)
+        self.tables_caption = caption("[b]Tables[/b] -- click to sit down")
         for w in (self.header, self.subheader, self.opponents,
                   caption("[b]Build piles[/b]"), self.builds,
                   caption("[b]Your stockpile and discard piles[/b]"), self.mine,
                   caption("[b]Your hand[/b] -- click to select, click again to auto-place"),
-                  self.hand, self.status, self.actions,
-                  caption("[b]Tables[/b] -- click to sit down   (P pile  W won  D dominant)"),
+                  self.hand, self.status, self.actions, self.tables_caption,
                   self.tables, self.store, Widget()):
             left.add_widget(w)
 
@@ -162,8 +172,32 @@ class BoView(BoxLayout):
 
     def run(self, command: str) -> None:
         self.hint_text = ""
+        self.manager.ctx.notices.clear()
         self.manager.commandprocessor(command)
         self.refresh(force=True)
+
+    def confirm(self, text: str, command: str) -> None:
+        """Ask before a command that ends the game: one misclick on Forfeit
+        or Auto game used to end it, and with DeathLink kill the room."""
+        box = BoxLayout(orientation="vertical", padding=8, spacing=8)
+        message = Label(text=text, halign="left", valign="middle")
+        message.bind(size=lambda w, _: setattr(w, "text_size", w.size))
+        row = BoxLayout(size_hint_y=None, height=36, spacing=8)
+        popup = Popup(title="AP Bo", content=box, size_hint=(None, None), size=(460, 200),
+                      auto_dismiss=True)
+        cancel, go = Button(text="Cancel"), Button(text="Yes")
+        cancel.bind(on_release=lambda _w: popup.dismiss())
+
+        def yes(_w) -> None:
+            popup.dismiss()
+            self.run(command)
+
+        go.bind(on_release=yes)
+        row.add_widget(cancel)
+        row.add_widget(go)
+        box.add_widget(message)
+        box.add_widget(row)
+        popup.open()
 
     def _build_actions(self) -> None:
         self.toggle_button = None
@@ -181,7 +215,18 @@ class BoView(BoxLayout):
     def _action(self, command: str) -> None:
         self.selected = None
         self.hint_text = ""
+        self._build_key = False
+        death = " It also sends a DeathLink to everyone linked." if self.session.death_link else ""
+        if command == "/forfeit":
+            self.confirm("Forfeit this game? It counts as a loss." + death, command)
+            return
+        if command == "/autogame":
+            self.confirm("Let the computer play the rest of this game? You can't undo it."
+                         + (" If it loses, that sends a DeathLink to everyone linked." if death else ""),
+                         command)
+            return
         if command == "/hint":
+            self.manager.ctx.notices.clear()
             # Shown in the tab, not just the console: that is where you are looking.
             try:
                 self.hint_text = self.session.hint()
@@ -200,11 +245,23 @@ class BoView(BoxLayout):
             return False  # another tab is showing
         if key == 27:
             self.selected = None
+            self._build_key = False
             self.refresh(force=True)
             return True
         c = (codepoint or "").lower()
-        if c.isdigit() and c != "0":
+        build_key, self._build_key = self._build_key, False
+        # Shift+1-4: read the key, since the codepoint is then "!", "@" ...
+        if "shift" in modifiers and ord("1") <= key <= ord("4"):
+            self.click_discard(key - ord("1"))
+        elif build_key and c in ("1", "2", "3", "4"):
+            self.click_build(int(c) - 1)
+        elif c.isdigit() and c != "0":
             self.select(("hand", int(c) - 1))
+        elif c in ("0", "-"):
+            # Bo Cards and Spare Wilds take a hand to 11 cards.
+            self.select(("hand", 9 if c == "0" else 10))
+        elif c == "b":
+            self._build_key = True
         elif c == "s":
             self.select(("stock", 0))
         elif c == "h":
@@ -264,9 +321,10 @@ class BoView(BoxLayout):
             board = (t.state, t.current, tuple(map(tuple, t.builds)),
                      tuple((tuple(x.stock[-1:]), len(x.stock), tuple(x.hand),
                             tuple(map(tuple, x.discards))) for x in t.seats), len(t.events))
+        ctx = self.manager.ctx
         return (board, self.selected, self.hint_text, s.auto_stock, tuple(sorted(s.counts.items())),
                 s.stats.games_played, tuple(sorted(s.stats.bought)), s.can_undo,
-                len(self.manager.ctx.feed), s.game_id)
+                len(ctx.feed), s.game_id, tuple(ctx.notices), ctx.session_ready)
 
     def refresh(self, force: bool = False) -> None:
         self.manager.ctx.report_events(quiet=True)
@@ -281,14 +339,17 @@ class BoView(BoxLayout):
             self.selected = None
 
         self.header.text = (
-            f"[b]{s.goal_text}[/b]    won {s.stats.games_won}/{s.stats.games_played} games    "
-            f"stockpile cards {s.stats.stock_played}    build piles {s.stats.piles}")
-        items = (f"discard piles [b]{s.discard_piles}[/b]   hand [b]{s.hand_size}[/b]   "
-                 f"Bo cards [b]{s.bonus_wilds}[/b]   shrinks [b]{s.count(STOCK_SHRINK)}[/b]"
-                 f"   power {s.power}")
-        consumables = f"   mulligans {s.pending(MULLIGAN)}   spare wilds {s.pending(SPARE_WILD)}"
+            f"[b]{s.goal_text}[/b]    Won {s.stats.games_won}/{s.stats.games_played} games    "
+            f"Stockpile cards {s.stats.stock_played}    Build piles {s.stats.piles}")
+        items = (f"Discard piles [b]{s.discard_piles}[/b]   Hand size [b]{s.hand_size}[/b]   "
+                 f"Bo Cards [b]{s.bonus_wilds}[/b]   Stockpile Shrinks [b]{s.count(STOCK_SHRINK)}[/b]"
+                 f"   Power {s.power}")
+        consumables = f"   Mulligans {s.pending(MULLIGAN)}   Spare Wilds {s.pending(SPARE_WILD)}"
+        traps = [n for n in (STACKED_STOCK, LOCKED_DISCARD, RIVAL_WILD) if s.pending(n)]
+        if traps:
+            consumables += f"   [color=ff8888]Next game: {', '.join(traps)}[/color]"
         self.subheader.text = items + consumables
-        self.toggle_button.text = f"Auto-stock: {'ON' if s.auto_stock else 'off'}"
+        self.toggle_button.text = f"Auto-stock: {'on' if s.auto_stock else 'off'}"
         self.btn_undo.disabled = not s.can_undo
         self.btn_mulligan.disabled = not (s.my_turn and s.mulligan_open and s.pending(MULLIGAN))
         self.btn_wild.disabled = not (s.my_turn and s.pending(SPARE_WILD))
@@ -313,8 +374,11 @@ class BoView(BoxLayout):
             box = BoxLayout(orientation="vertical", size_hint_x=None,
                             width=SMALL_W * 5 + 24)
             turn = "  [color=ffd479]<- playing[/color]" if t.current == i and t.state is State.PLAYING else ""
+            # Hands are dealt at the start of a seat's turn: "hand 0" before
+            # its first one read like an empty hand.
+            hand = f"hand {len(seat.hand)}" if seat.hand or t.turns >= i else "not dealt yet"
             box.add_widget(caption(f"[b]{seat.name}[/b] stock {len(seat.stock)}  "
-                                   f"hand {len(seat.hand)}{turn}", 18, "12sp"))
+                                   f"{hand}{turn}", 18, "12sp"))
             row = BoxLayout(spacing=3)
             f = Framed(SELECTED if t.current == i else NEUTRAL, size_hint_x=None, width=SMALL_W + 6)
             f.add_widget(card_widget(seat.stock_top, text="out"))
@@ -341,13 +405,13 @@ class BoView(BoxLayout):
         for b in range(BUILD_PILES):
             col = BoxLayout(orientation="vertical", size_hint_x=None, width=CARD_W + 30)
             if t is None:
-                col.add_widget(caption(f"Build {b + 1}"))
+                col.add_widget(caption(f"Pile {b + 1}"))
                 col.add_widget(card_widget(None, text="--"))
                 self.builds.add_widget(col)
                 continue
             pile = t.builds[b]
             top = pile[-1] if pile else None
-            col.add_widget(caption(f"#{b + 1}  needs [b]{t.needed(b)}[/b]  ({len(pile)})"))
+            col.add_widget(caption(f"Pile {b + 1}: needs [b]{t.needed(b)}[/b]  ({len(pile)})"))
             frame = Framed(TARGET if b in targets else NEUTRAL)
             label = f"empty\nneeds 1"
             w = card_widget(top, on_press=lambda b=b: self.click_build(b), text=label)
@@ -357,7 +421,7 @@ class BoView(BoxLayout):
         info = Label(markup=True, halign="left", valign="middle", font_size="12sp")
         info.bind(size=lambda w, _: setattr(w, "text_size", w.size))
         if t is not None:
-            info.text = (f"draw pile {len(t.draw_pile)}\nset aside {len(t.set_aside)}\n"
+            info.text = (f"deck {len(t.draw_pile)}\nset aside {len(t.set_aside)}\n"
                          f"turn {t.turns + 1}")
         self.builds.add_widget(info)
 
@@ -369,7 +433,10 @@ class BoView(BoxLayout):
         me = t.seats[HUMAN]
         col = BoxLayout(orientation="vertical", size_hint_x=None, width=CARD_W + 30)
         col.add_widget(caption(f"[b]Stockpile[/b] ({len(me.stock)})"))
-        frame = Framed(SELECTED if self.selected == ("stock", 0) else (0.45, 0.3, 0.1, 1))
+        stock_fits = s_turn(t) and me.stock_top is not None and any(
+            t.fits(me.stock_top, b) for b in range(BUILD_PILES))
+        frame = Framed(SELECTED if self.selected == ("stock", 0)
+                       else TARGET if stock_fits else (0.45, 0.3, 0.1, 1))
         frame.add_widget(card_widget(me.stock_top, on_press=lambda: self.select(("stock", 0)),
                                      text="empty"))
         col.add_widget(frame)
@@ -391,6 +458,8 @@ class BoView(BoxLayout):
                 color = SELECTED
             elif hand_selected and t.current == HUMAN:
                 color = (0.25, 0.45, 0.75, 1)   # a valid place to end the turn
+            elif stack and s_turn(t) and any(t.fits(stack[-1], b) for b in range(BUILD_PILES)):
+                color = PLAYABLE
             else:
                 color = NEUTRAL
             frame = Framed(color)
@@ -413,7 +482,7 @@ class BoView(BoxLayout):
             if self.selected == ("hand", i):
                 color = SELECTED
             elif i in playable and s_turn(t):
-                color = (0.22, 0.42, 0.28, 1)  # this card fits somewhere
+                color = PLAYABLE
             else:
                 color = NEUTRAL
             frame = Framed(color, size_hint_x=None, width=CARD_W + 6)
@@ -422,38 +491,59 @@ class BoView(BoxLayout):
         self.hand.add_widget(Widget())
 
     def _render_status(self, s, t) -> None:
+        # Refusals, traps, results and unlocks used to reach only the console tab.
+        notices = " ".join(self.manager.ctx.notices)
+        news = f"[color=ffd479]{escape_markup(notices)}[/color]\n" if notices else ""
         if self.hint_text and s.my_turn and self.selected is None:
-            self.status.text = f"[color=ffd479]Hint:[/color] {self.hint_text}"
+            prompt = f"[color=ffd479]Hint:[/color] {self.hint_text}"
         elif t is None:
-            self.status.text = "Choose a table to start."
-        elif t.state is State.WON:
-            who = t.seats[t.winner].name
-            self.status.text = (f"[color=88ee88][b]You win![/b][/color]  Pick a table to play again."
-                                if t.winner == HUMAN else
-                                f"[color=ff8888][b]{who} wins.[/b][/color]  Pick a table to play again.")
-        elif t.state is State.STALLED:
-            self.status.text = "[color=ff8888]Game over -- nobody won.[/color]  Pick a table."
+            prompt = ("Choose a table to start." if self.manager.ctx.session_ready
+                      else "Connect to a room to unlock tables.")
+        elif t.state is not State.PLAYING:
+            r = s.last_result
+            color = "88ee88" if r and r.won else "ff8888" if r and r.lost else "bbbbbb"
+            text = escape_markup(str(r)) if r else "Game over."
+            prompt = f"[color={color}][b]{text}[/b][/color]  Pick a table to play again."
+            if notices == str(r):
+                news = ""  # already said, in color
         elif not s.my_turn:
-            self.status.text = "Opponents are playing..."
+            prompt = "Opponents are playing..."
+        elif self.selected is None and not t.seat.hand:
+            prompt = ("[b]Your turn.[/b] Your hand is empty and the deck is dry: play what you "
+                      "can, then press Auto turn to pass.")
         elif self.selected is None:
-            self.status.text = ("[b]Your turn.[/b] Select a card to play; end the turn by "
-                                "selecting a hand card and clicking a discard pile.")
+            prompt = ("[b]Your turn.[/b] Select a card to play; end the turn by "
+                      "selecting a hand card and clicking a discard pile.")
         else:
             card = t.source_card(self.selected)
-            where = "a discard pile to discard it, or " if self.selected[0] == "hand" else ""
-            self.status.text = (f"Selected [b]{card_name(card)}[/b] -- click a green build pile, "
-                                f"{where}Esc to cancel.")
+            fits = [str(b + 1) for b in range(BUILD_PILES) if t.fits(card, b)]
+            from_hand = self.selected[0] == "hand"
+            if fits:
+                piles = " or ".join([", ".join(fits[:-1]), fits[-1]] if len(fits) > 1 else fits)
+                where = ", or a discard pile to end your turn" if from_hand else ""
+                prompt = (f"[b]{card_name(card)}[/b] fits build pile {piles}. Click "
+                          f"{'one' if len(fits) > 1 else 'it'} to play{where}; Esc to cancel.")
+            else:
+                prompt = (f"[b]{card_name(card)}[/b] doesn't fit any build pile. "
+                          + ("Click one of your discard piles to discard it and end your turn."
+                             if from_hand else "Pick another card."))
+        self.status.text = news + prompt
 
     def _render_tables(self, s) -> None:
         self.tables.clear_widgets()
         st = s.stats
+        legend = {"Pile Completed": "P pile", "Won": "W won", "Dominant": "D dominant"}
+        self.tables_caption.text = ("[b]Tables[/b] -- click to sit down   ("
+                                    + "  ".join(legend[tier] for tier in s.tiers)
+                                    + ", \u00b7 = not yet)")
         for n, spec in TABLES.items():
             marks = []
             for tier, have in zip(TIERS, (st.tables_piled, st.tables_won, st.tables_dominant)):
                 if tier in s.tiers:
-                    marks.append(tier[0] if n in have else "-")
-            b = Button(text=f"{n}\n{''.join(marks)}", font_size="12sp", halign="center",
-                       background_normal="")
+                    marks.append(tier[0] if n in have else "\u00b7")
+            who = f"{len(spec.opponents)} {spec.opponents[0]} \u00b7 {spec.stock}"
+            b = Button(text=f"{n}  {''.join(marks)}\n[size=10sp]{who}[/size]", markup=True,
+                       font_size="12sp", halign="center", background_normal="")
             if n in st.tables_won:
                 b.background_color = (0.18, 0.55, 0.30, 1)
             elif n in s.unlocked_tables:
@@ -470,13 +560,14 @@ class BoView(BoxLayout):
             self.store.height = 0
             return
         self.store.height = 32
-        self.store.add_widget(Label(text=f"Store: {s.points_left} pts", size_hint_x=None,
+        self.store.add_widget(Label(text=f"AP Points: {s.points_left}", size_hint_x=None,
                                     width=110, font_size="12sp"))
         for slot in range(1, s.store_slots + 1):
             bought = slot in s.stats.bought
             refusal = None if bought else s.can_buy(slot)
-            b = Button(text="bought" if bought else
-                       f"Slot {slot}  ({STORE_PRICES[slot - 1]} pt)",
+            price = STORE_PRICES[slot - 1]
+            b = Button(text=f"Slot {slot}: bought" if bought else
+                       f"Slot {slot} \u00b7 {price} point{'s' if price != 1 else ''}",
                        font_size="12sp", disabled=bought or refusal is not None)
             b.bind(on_release=lambda _w, n=slot: self._action(f"/buy {n}"))
             self.store.add_widget(b)

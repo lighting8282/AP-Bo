@@ -17,7 +17,9 @@ CLASSIFICATIONS = {
     **{name: ItemClassification.progression for name in POWER_ITEMS},
     **{name: ItemClassification.trap for name in TRAPS},
     **{name: ItemClassification.filler for name in FILLERS},
-    AP_POINT: ItemClassification.progression,
+    # Logic counts them toward store gates only, and 2 of them are spare:
+    # progression balancing need not spend effort moving them early.
+    AP_POINT: ItemClassification.progression_skip_balancing,
 }
 
 
@@ -55,7 +57,8 @@ def choose_starting_tables(world: BoWorld) -> list[int]:
 def create_all_items(world: BoWorld) -> None:
     capacity = len(world.multiworld.get_unfilled_locations(world.player))
 
-    starting = set(choose_starting_tables(world))
+    world.starting_tables = sorted(choose_starting_tables(world))
+    starting = set(world.starting_tables)
     for t in sorted(starting):
         world.push_precollected(world.create_item(TABLE_UNLOCK.format(t)))
 

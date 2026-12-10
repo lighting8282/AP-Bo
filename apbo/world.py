@@ -6,8 +6,16 @@ from worlds.AutoWorld import World
 from . import items, locations, regions, rules, web_world
 from . import options as bo_options
 from .data import (
-    GAME_NAME, ITEM_NAME_TO_ID, LOCATION_NAME_TO_ID, MILESTONE_NAMES, POWER_CAPS, POWER_ITEMS, TABLE_COUNT, TIERS, store_points,
+    BO_CARD, BO_CARD_POWER_CAP, DISCARD_PILE, GAME_NAME, HAND_SIZE, ITEM_NAME_TO_ID,
+    LOCATION_NAME_TO_ID, MILESTONE_NAMES, POWER_CAPS, STOCK_SHRINK, TABLE_COUNT, TIERS, store_points,
 )
+
+#: Which power item a zeroed option is raised with first: the strongest
+#: measured first, so the forced minimum is not the weakest mix logic accepts.
+TOP_UP_ORDER = [STOCK_SHRINK, HAND_SIZE, BO_CARD, DISCARD_PILE]
+#: The option behind each power item, so a raised count shows in the spoiler.
+POWER_OPTIONS = {DISCARD_PILE: "discard_pile_items", HAND_SIZE: "hand_size_items",
+                 BO_CARD: "bo_card_items", STOCK_SHRINK: "stock_shrink_items"}
 
 
 class BoWorld(World):
@@ -30,6 +38,8 @@ class BoWorld(World):
 
     store_points: int = 0
     power: dict[str, int]
+    #: The tables unlocked from the start, chosen in create_items.
+    starting_tables: list[int]
 
     @property
     def tiers(self) -> list[str]:
@@ -43,9 +53,17 @@ class BoWorld(World):
         needed = max(rules.WIN_POWER.values())
         if "Dominant" in self.tiers:
             needed += rules.DOMINANT_EXTRA
-        for name in POWER_ITEMS:
-            while sum(self.power.values()) < needed and self.power[name] < POWER_CAPS[name]:
+
+        def logic_power() -> int:
+            return (sum(self.power.values()) - self.power[BO_CARD]
+                    + min(BO_CARD_POWER_CAP, self.power[BO_CARD]))
+
+        for name in TOP_UP_ORDER:
+            cap = POWER_CAPS[name] if name != BO_CARD else max(BO_CARD_POWER_CAP, self.power[name])
+            while logic_power() < needed and self.power[name] < cap:
                 self.power[name] += 1
+        for name, option in POWER_OPTIONS.items():
+            getattr(self.options, option).value = self.power[name]
 
         # Trim the store until the required items fit the location count.
         base = TABLE_COUNT * len(self.tiers) + len(MILESTONE_NAMES)

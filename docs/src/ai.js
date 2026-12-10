@@ -3,8 +3,8 @@
 // (zero counts included, as Python's Counter keeps them) and the strict
 // tie-breaking are all deliberate copies.
 
-import { MAX_RANK, WILD } from "./cards.js?v=d94aea6c";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=d94aea6c";
+import { MAX_RANK, WILD } from "./cards.js?v=fb7def3e";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=fb7def3e";
 
 export const DEPTH = { easy: 1, normal: 3, hard: 8 };
 export const NODE_LIMIT = 6000;

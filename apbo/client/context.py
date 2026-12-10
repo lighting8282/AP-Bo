@@ -14,7 +14,7 @@ from typing import Any
 from CommonClient import ClientCommandProcessor, CommonContext, logger, server_loop
 from NetUtils import ClientStatus
 
-from ..data import GAME_NAME, MULLIGAN, SPARE_WILD, STORE_PRICES, TABLE_COUNT, store_gate
+from ..data import GAME_NAME, MULLIGAN, SPARE_WILD, STOCK_SHRINK, STORE_PRICES, TABLE_COUNT, store_gate
 from ..game.cards import card_name
 from ..game.engine import BUILD_PILES, State
 from ..game.tables import TABLES
@@ -28,7 +28,11 @@ def parse_source(text: str):
         return ("stock", 0)
     if text[:1] in ("h", "d") and text[1:].isdigit():
         return ("hand" if text[0] == "h" else "discard", int(text[1:]) - 1)
-    raise ValueError(f"'{text}' is not a source -- use h1..h7, s, or d1..d4")
+    raise ValueError(f"'{text}' is not a source -- use h1, h2 ... for a hand card, s, or d1-d4")
+
+
+def points_text(n: int) -> str:
+    return f"{n} point" if n == 1 else f"{n} points"
 
 
 def describe_table(session: BoSession) -> list[str]:
@@ -58,7 +62,7 @@ class BoCommandProcessor(ClientCommandProcessor):
         try:
             fn(*args)
         except (RuntimeError, ValueError) as e:
-            self.output(str(e))
+            self.ctx.notify(str(e))  # in the AP Bo tab too: that is where you clicked
             return False
         finally:
             self.ctx.after_action()
@@ -94,7 +98,7 @@ class BoCommandProcessor(ClientCommandProcessor):
         if self._try(sit, number):
             self.output(f"Table {number}: {TABLES[number].description}")
             for note in s.trap_notes:
-                self.output(f"TRAP -- {note}")
+                self.ctx.notify(f"Trap: {note}")
             self._cmd_show()
 
     def _cmd_show(self) -> None:
@@ -130,6 +134,7 @@ class BoCommandProcessor(ClientCommandProcessor):
     def _cmd_undo(self) -> None:
         """Take back your last play (never across a fresh draw)."""
         if self._try(self.ctx.session.undo):
+            self.output("You take back your last play.")
             self._cmd_show()
 
     def _cmd_hint(self) -> None:
@@ -155,7 +160,7 @@ class BoCommandProcessor(ClientCommandProcessor):
         """Toggle playing your stockpile card automatically when it fits."""
         s = self.ctx.session
         s.auto_stock = not s.auto_stock
-        self.output(f"Auto-play stockpile: {'on' if s.auto_stock else 'off'}")
+        self.output(f"Auto-stock: {'on' if s.auto_stock else 'off'}")
         if s.auto_stock and s.my_turn:
             # Switched on mid-turn: play what already fits, as the browser does.
             self._try(s._after_human_action)
@@ -179,12 +184,13 @@ class BoCommandProcessor(ClientCommandProcessor):
         """Your items, consumables and progress."""
         s = self.ctx.session
         self.output(s.goal_text)
-        self.output(f"discard piles {s.discard_piles} | hand size {s.hand_size} | "
-                    f"Bo cards {s.bonus_wilds} | stockpile shrinks {s.count('Stockpile Shrink')}")
-        self.output(f"mulligans {s.pending(MULLIGAN)} | spare wilds {s.pending(SPARE_WILD)}")
+        self.output(f"Discard piles {s.discard_piles} | Hand size {s.hand_size} | "
+                    f"Bo Cards {s.bonus_wilds} | Stockpile Shrinks {s.count(STOCK_SHRINK)} | "
+                    f"Power {s.power}")
+        self.output(f"Mulligans {s.pending(MULLIGAN)} | Spare Wilds {s.pending(SPARE_WILD)}")
         st = s.stats
-        self.output(f"games {st.games_played} played, {st.games_won} won | "
-                    f"stockpile cards {st.stock_played} | build piles {st.piles}")
+        self.output(f"Games {st.games_played} played, {st.games_won} won | "
+                    f"Stockpile cards {st.stock_played} | Build piles {st.piles}")
 
     def _cmd_store(self) -> None:
         """List the store slots."""
@@ -195,8 +201,8 @@ class BoCommandProcessor(ClientCommandProcessor):
         self.output(f"AP Points: {s.points_left} unspent of {s.points} received")
         for slot in range(1, s.store_slots + 1):
             refusal = None if slot in s.stats.bought else s.can_buy(slot)
-            mark = "done" if slot in s.stats.bought else ("  --" if refusal else " buy")
-            self.output(f"  {mark}  Slot {slot}: {STORE_PRICES[slot - 1]} pt(s), "
+            mark = "Bought" if slot in s.stats.bought else ("Locked" if refusal else "Open  ")
+            self.output(f"  {mark}  Slot {slot}: {points_text(STORE_PRICES[slot - 1])}, "
                         f"opens at {store_gate(slot)}" + (f"  ({refusal})" if refusal else ""))
 
     def _cmd_buy(self, slot: str) -> None:
@@ -207,7 +213,7 @@ class BoCommandProcessor(ClientCommandProcessor):
             self.output("Usage: /buy <slot>")
             return
         if self._try(self.ctx.session.buy, n):
-            self.output(f"Bought slot {n}.")
+            self.ctx.notify(f"Bought store slot {n}.")
 
 
 class BoContext(CommonContext):
@@ -229,6 +235,9 @@ class BoContext(CommonContext):
         self._event_game = -1
         #: The GUI's own feed of table events; it reads and trims this.
         self.feed: list[str] = []
+        #: News for the AP Bo tab's status line (refusals, traps, results,
+        #: unlocks, the goal). The tab clears it when you act again.
+        self.notices: list[str] = []
         #: The room's seed, from RoomInfo, and which (seed, team, slot) the
         #: queues below were filled for -- so a /connect to another slot
         #: does not send it the last slot's checks or death.
@@ -236,6 +245,14 @@ class BoContext(CommonContext):
         self._queued_for: tuple | None = None
         # The traps and fillers spent as of the last save.
         self._spent_saved: tuple | None = None
+
+    def notify(self, text: str) -> None:
+        """Say something in the console, the AP Bo tab's status line and its log."""
+        logger.info(text)
+        self.notices.append(text)
+        del self.notices[:-3]
+        self.feed.append(text)
+        del self.feed[:-200]
 
     @property
     def save_key(self) -> str:
@@ -310,7 +327,7 @@ class BoContext(CommonContext):
         before = self.session.unlocked_tables
         self.session.set_items(names)
         for t in sorted(self.session.unlocked_tables - before):
-            logger.info(f"Table {t} unlocked: {TABLES[t].description}")
+            self.notify(f"Table {t} unlocked: {TABLES[t].description}")
 
     def report_events(self, quiet: bool = False) -> None:
         """Read out what happened at the table since anyone last looked."""
@@ -341,9 +358,14 @@ class BoContext(CommonContext):
         if s.game_over and s.last_result is None:
             self.report_events(quiet=True)
             result = s.settle()
-            logger.info(str(result))
+            self.notify(str(result))
             self.save_pending = True
-            if not result.won and s.death_link and not getattr(self, "_killed", False):
+            # A called game (nobody out) is not a loss and sends no death. Nor
+            # does a loss while disconnected, as in the browser: the reconnect
+            # throws that game away, and a death sent late would end the other
+            # players' games for a loss that is no longer on record.
+            if (result.lost and s.death_link and self.logged_in
+                    and not getattr(self, "_killed", False)):
                 self.death_link_pending = True
             self._killed = False
         if self.restore_state != "done":
@@ -371,11 +393,12 @@ class BoContext(CommonContext):
         # a slot with DeathLink off must never forfeit a game to one.
         if not s.death_link:
             return
+        source = data.get("source") or "another player"
         if s.table is None or s.table.state is not State.PLAYING:
-            logger.info("DeathLink: no game in progress, nothing to lose.")
+            self.notify(f"DeathLink from {source}: no game in progress, nothing to lose.")
             return
         self._killed = True
-        s.forfeit()
+        s.forfeit(death_from=source)
         self.after_action()
 
     @property
@@ -414,7 +437,7 @@ class BoContext(CommonContext):
                 await self.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
                 self.finished_game = True
                 self.goal_sent = True
-                logger.info("Goal complete!")
+                self.notify("Goal complete!")
             await asyncio.sleep(0.1)
 
     def make_gui(self):

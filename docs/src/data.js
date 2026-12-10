@@ -28,6 +28,7 @@ export const SHRINK_STEP = 2;
 export const MIN_STOCK = 5;
 export const STACK_STEP = 3;
 export const POWER_CAPS = { [DISCARD_PILE]: 2, [HAND_SIZE]: 2, [BO_CARD]: 4, [STOCK_SHRINK]: 3 };
+export const BO_CARD_POWER_CAP = 2; // logic counts at most this many Bo Cards
 
 export const ITEM_NAME_TO_ID = {
   ...Object.fromEntries(Array.from({ length: TABLE_COUNT }, (_, i) => [tableUnlock(i + 1), i + 1])),

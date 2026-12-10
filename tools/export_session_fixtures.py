@@ -28,6 +28,7 @@ sys.modules["apbo"] = pkg
 
 data = importlib.import_module("apbo.data")
 tables = importlib.import_module("apbo.game.tables")
+engine = importlib.import_module("apbo.game.engine")
 session_mod = importlib.import_module("apbo.client.session")
 sys.path.insert(0, str(ROOT / "tools"))
 from export_traces import RecordingRandom  # noqa: E402
@@ -140,6 +141,42 @@ def mulligans() -> list[dict]:
     return out
 
 
+def results(rng: random.Random) -> list[dict]:
+    """How a finished game is banked and reported: won (and Dominant, at
+    every opponent stockpile size around the third), lost, forfeited, lost
+    to a DeathLink, and called with nobody out."""
+    out = []
+    ends = ["won", "lost", "forfeit", "death", "called"]
+    for seed in range(80):
+        table = rng.randint(1, 10)
+        end = ends[seed % len(ends)] if seed >= 30 else "won"
+        rec = RecordingRandom(seed)
+        s = session_mod.BoSession({"checks_per_table": 3}, rec)
+        s.set_items([data.TABLE_UNLOCK.format(t) for t in range(1, 11)])
+        t = s.start(table)
+        spec = tables.TABLES[table]
+        opp_stock = [rng.randint(0, spec.stock) for _ in spec.opponents]
+        for i, n in enumerate(opp_stock, 1):
+            t.seats[i].stock = t.seats[i].stock[:n]
+        turns = rng.randint(0, 80)
+        t.turns = turns
+        if end == "won":
+            t.state, t.winner = engine.State.WON, 0
+        elif end == "lost":
+            t.state, t.winner = engine.State.WON, 1
+        elif end == "forfeit":
+            s.forfeit()
+        elif end == "death":
+            s.forfeit(death_from="Ada")
+        else:
+            t.state = engine.State.STALLED
+        r = s.settle()
+        out.append({"rng": rec.log, "table": table, "oppStock": opp_stock, "turns": turns,
+                    "end": end, "text": str(r), "lost": r.lost, "called": r.called,
+                    "payload": s.stats.to_payload()})
+    return out
+
+
 def main() -> int:
     rng = random.Random(2026)
     fixture = {
@@ -152,6 +189,7 @@ def main() -> int:
         "payloads": payloads(),
         "starts": starts(rng),
         "mulligans": mulligans(),
+        "results": results(rng),
     }
     OUT.write_text(json.dumps(fixture, separators=(",", ":")), encoding="utf-8")
     print(f"{OUT.relative_to(ROOT)}: {OUT.stat().st_size / 1024:.0f} KB")

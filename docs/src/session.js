@@ -5,14 +5,14 @@
 import {
   AP_POINT, BASE_DISCARD_PILES, BASE_HAND_SIZE, DISCARD_PILE, GAMES_WON_MILESTONES, HAND_SIZE,
   LOCATION_NAME_TO_ID, LOCKED_DISCARD, MIN_STOCK, MULLIGAN, PILES_MILESTONES, RIVAL_WILD,
-  SHRINK_STEP, BO_CARD, SPARE_WILD, STACKED_STOCK, STACK_STEP, STOCK_PLAYED_MILESTONES,
+  SHRINK_STEP, BO_CARD, BO_CARD_POWER_CAP, SPARE_WILD, STACKED_STOCK, STACK_STEP, STOCK_PLAYED_MILESTONES,
   MAX_STORE_SLOTS, STOCK_SHRINK, STORE_PRICES, TABLES, TABLE_COUNT, TIERS, gamesWonName, pilesName,
   stockPlayedName, storeGate, storeLocationName, tableLocationName, tableUnlock,
-} from "./data.js?v=d94aea6c";
-import { WILD } from "./cards.js?v=d94aea6c";
-import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=d94aea6c";
-import { PLAYING, Seat, Table } from "./engine.js?v=d94aea6c";
-import { Rng } from "./rng.js?v=d94aea6c";
+} from "./data.js?v=fb7def3e";
+import { WILD } from "./cards.js?v=fb7def3e";
+import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=fb7def3e";
+import { FORFEITED, PLAYING, STALLED, Seat, Table } from "./engine.js?v=fb7def3e";
+import { Rng } from "./rng.js?v=fb7def3e";
 
 export const PAYLOAD_VERSION = 1;
 export const HUMAN = 0;
@@ -86,10 +86,16 @@ export class Stats {
   }
 }
 
+/** Mirrors Result.__str__ in session.py. */
 export function resultText(r) {
-  if (r.won) return `You won at Table ${r.table} in ${r.turns} turns${r.dominant ? " -- dominant!" : ""}`;
-  if (r.winner) return `${r.winner} won Table ${r.table}; you had ${r.stockLeft} stockpile card(s) left`;
-  return `Table ${r.table} was called with nobody out`;
+  if (r.won) return `You won at Table ${r.table} in ${r.turns} turns${r.dominant ? " -- dominant!" : "."}`;
+  if (r.winner) {
+    return `${r.winner} won Table ${r.table}; you had ${r.stockLeft} stockpile `
+      + `${r.stockLeft === 1 ? "card" : "cards"} left.`;
+  }
+  if (r.forfeited && r.deathFrom) return `You lost Table ${r.table} to a DeathLink from ${r.deathFrom}.`;
+  if (r.forfeited) return `You forfeited Table ${r.table}. It counts as a loss.`;
+  return `Table ${r.table}: nobody could finish, so the game was called. It doesn't count as a loss.`;
 }
 
 export class BoSession {
@@ -112,6 +118,7 @@ export class BoSession {
     this.mulliganOpen = false;
     this.autoStock = false;
     this.trapNotes = [];
+    this.deathFrom = null; // set by forfeit(): who sent the DeathLink that ended the game
     this.gameId = 0;
   }
 
@@ -120,6 +127,7 @@ export class BoSession {
     const counts = {};
     for (const n of names) counts[n] = (counts[n] ?? 0) + 1;
     this.counts = counts;
+    this.syncReserve();
   }
 
   count(name) { return this.counts[name] ?? 0; }
@@ -145,8 +153,10 @@ export class BoSession {
     return Math.max(0, this.count(name) - used);
   }
 
+  /** Power as logic counts it: only BO_CARD_POWER_CAP Bo Cards count. */
   get power() {
-    return [DISCARD_PILE, HAND_SIZE, BO_CARD, STOCK_SHRINK].reduce((a, n) => a + this.count(n), 0);
+    return [DISCARD_PILE, HAND_SIZE, STOCK_SHRINK].reduce((a, n) => a + this.count(n), 0)
+      + Math.min(BO_CARD_POWER_CAP, this.count(BO_CARD));
   }
 
   // -- store ---------------------------------------------------------------
@@ -199,7 +209,7 @@ export class BoSession {
     if (this.pending(LOCKED_DISCARD) && slots > 1) {
       this.spendTrap(LOCKED_DISCARD);
       slots -= 1;
-      notes.push("Locked Discard: one of your discard piles is closed this game");
+      notes.push("Locked Discard: one of your discard piles is locked this game");
     }
     let rival = 0;
     if (this.pending(RIVAL_WILD)) {
@@ -221,7 +231,16 @@ export class BoSession {
     this.undoStack = [];
     this.mulliganOpen = true;
     this.trapNotes = notes;
+    this.deathFrom = null;
+    this.syncReserve();
     return this.table;
+  }
+
+  /** An unspent Spare Wild means you can always play: the game is not called first. */
+  syncReserve() {
+    if (!this.table) return;
+    const spare = this.pending(SPARE_WILD);
+    this.table.reservedWilds = spare ? { [HUMAN]: spare } : {};
   }
 
   spendTrap(name) { this.stats.trapsUsed[name] = (this.stats.trapsUsed[name] ?? 0) + 1; }
@@ -262,13 +281,14 @@ export class BoSession {
       throw err;
     }
     this.mulliganOpen = false;
-    if (table.refills !== refills) this.undoStack = [];
+    if (table.refills !== refills || source[0] === "stock") this.undoStack = [];
     this.afterHumanAction();
   }
 
   /** Discard to end your turn. Opponents are then run by the caller. */
   discard(handIndex, pile) {
     const table = this.requireTurn();
+    this.syncReserve();
     table.discard(handIndex, pile);
     this.undoStack = [];
     this.mulliganOpen = false;
@@ -278,6 +298,7 @@ export class BoSession {
   opponentStep() {
     const t = this.table;
     if (!t || t.state !== PLAYING || t.current === HUMAN) return false;
+    this.syncReserve();
     takeTurn(t, this.levels[t.current]);
     if (t.state === PLAYING && t.current === HUMAN) this.afterHumanAction();
     return t.state === PLAYING && t.current !== HUMAN;
@@ -303,6 +324,7 @@ export class BoSession {
   autoTurn() {
     const table = this.requireTurn();
     this.undoStack = [];
+    this.syncReserve();
     takeTurn(table, "hard");
     this.mulliganOpen = false;
   }
@@ -310,6 +332,7 @@ export class BoSession {
   autoGame() {
     this.requireTurn();
     this.undoStack = [];
+    this.syncReserve();
     autoplay(this.table, this.levels);
   }
 
@@ -324,10 +347,23 @@ export class BoSession {
       const reaches = plan[plan.length - 1][0] === "stock" && kind !== "stock"
         ? " -- it opens up your stockpile" : "";
       const source = kind === "hand" ? ["hand", table.seat.hand.indexOf(value)] : [kind, value];
-      return { text: `Play ${what} onto build ${build + 1}${reaches}.`, source, build };
+      return { text: `Play ${what} onto build pile ${build + 1}${reaches}.`, source, build };
     }
     // The deck ran dry: there is nothing to discard ("Discard your undefined").
-    if (!table.seat.hand.length) return { text: "You have no cards to discard and nothing to play. Press Auto to pass." };
+    if (!table.seat.hand.length) {
+      const legal = table.legalPlays();
+      if (legal.length) {
+        const [[kind, value], build] = legal[0];
+        const what = kind === "stock" ? "your stockpile card" : `the top of discard pile ${value + 1}`;
+        return {
+          text: `Nothing worth playing (you could still play ${what} onto build pile ${build + 1}). `
+            + "Use Auto turn (/auto) to pass.",
+          source: [kind, value],
+          build,
+        };
+      }
+      return { text: "You have no cards to discard and nothing to play. Use Auto turn (/auto) to pass." };
+    }
     const [i, p] = chooseDiscard(table, "hard");
     const card = table.seat.hand[i];
     return {
@@ -338,7 +374,7 @@ export class BoSession {
 
   mulligan() {
     const table = this.requireTurn();
-    if (!this.mulliganOpen) throw new Error("A mulligan is only allowed before your first move.");
+    if (!this.mulliganOpen) throw new Error("A Mulligan is only allowed before your first move.");
     if (!this.pending(MULLIGAN)) throw new Error("You have no Mulligans.");
     const seat = table.seat;
     // Redeal to the size the hand was. Bo Cards are dealt on top of
@@ -365,13 +401,16 @@ export class BoSession {
     if (!this.pending(SPARE_WILD)) throw new Error("You have no Spare Wilds.");
     table.seat.hand.push(WILD);
     this.spendFiller(SPARE_WILD);
+    this.syncReserve();
     this.undoStack = [];
   }
 
-  forfeit() {
+  /** Give up the game: a loss. `deathFrom` names whose DeathLink forced it. */
+  forfeit(deathFrom = null) {
     if (!this.table || this.table.state !== PLAYING) throw new Error("No game in progress.");
-    this.table.state = "stalled";
+    this.table.state = FORFEITED;
     this.table.winner = null;
+    this.deathFrom = deathFrom;
     this.table.events.push({ seat: HUMAN, text: "forfeits" });
   }
 
@@ -382,9 +421,12 @@ export class BoSession {
     const me = table.seats[HUMAN];
     const won = table.winner === HUMAN;
     const spec = TABLES[this.tableNumber];
-    const dominant = won && table.seats.slice(1).every((s) => s.stock.length * 2 >= spec.stock);
+    // Dominant: every opponent still holds at least a third of their stockpile.
+    const dominant = won && table.seats.slice(1).every((s) => s.stock.length * 3 >= spec.stock);
+    const forfeited = table.state === FORFEITED;
+    const called = !won && table.winner === null && !forfeited;
     const st = this.stats;
-    st.gamesPlayed += 1;
+    if (!called) st.gamesPlayed += 1; // a called game is not a loss, nor a game played
     st.stockPlayed += me.stockPlayed;
     st.piles += me.pilesCompleted;
     if (me.pilesCompleted) st.tablesPiled.add(this.tableNumber);
@@ -394,10 +436,15 @@ export class BoSession {
     }
     if (dominant) st.tablesDominant.add(this.tableNumber);
     this.lastResult = {
-      table: this.tableNumber, won, dominant, stockLeft: me.stock.length, turns: table.turns,
+      table: this.tableNumber, won, dominant, stockLeft: me.stock.length,
+      // Finished turns; a game won or given up mid-turn ended in the next one.
+      turns: table.state === STALLED ? table.turns : table.turns + 1,
       winner: table.winner !== null ? table.seats[table.winner].name : null,
+      forfeited, deathFrom: forfeited ? this.deathFrom : null, called, lost: !won && !called,
     };
-    st.history.push({ table: this.tableNumber, won, dominant, left: me.stock.length });
+    const entry = { table: this.tableNumber, won, dominant, left: me.stock.length };
+    if (called) entry.called = true;
+    st.history.push(entry);
     this.undoStack = [];
     return this.lastResult;
   }

@@ -7,16 +7,16 @@
   --accent: #4f8fe8;
   --select: #ffd34d;
   --target: #4ddc7a;
-  --playable: #2f7a48;
+  --playable: #45b06a; /* 4.5:1 or better on the card backgrounds */
   --danger: #e06464;
   --won: #2e8b57;
   --open: #3b6db5;
   --locked: #333b45;
   /* Sized so a 7-card hand fits a 360px phone without scrolling sideways. */
-  --card-w: clamp(40px, calc((100vw - 56px) / 7), 76px);
+  --card-w: clamp(44px, calc((100vw - 56px) / 7), 76px);
   --mini-w: clamp(20px, calc((100vw - 120px) / 10), 34px);
   /* Piles get more room than hand cards: there are only five in a row. */
-  --pile-w: clamp(44px, calc((100vw - 72px) / 5), 84px);
+  --pile-w: clamp(44px, calc((100vw - 80px) / 5), 84px);
   --opp-w: clamp(28px, calc((100vw - 40px) / 11), 44px);
   color-scheme: dark;
 }
@@ -51,6 +51,7 @@ header { background: var(--panel); padding: 8px 12px; border-bottom: 1px solid #
 h1 { font-size: 18px; margin: 0; }
 #status { color: var(--muted); font-size: 13px; flex: 1; }
 #status.ok { color: var(--target); }
+#status.err { color: var(--danger); }
 #connect { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
 #connect input { flex: 1 1 140px; min-width: 0; }
 #connect .or { color: var(--muted); }
@@ -69,6 +70,7 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 #summary { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
 #summary b { color: var(--text); }
 .chip { background: #223146; border-radius: 999px; padding: 1px 8px; }
+.chip.trap { background: #4a2328; color: #ffd0d0; }
 
 .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start; }
 .felt { background: var(--felt); border-radius: 12px; padding: 8px; }
@@ -94,6 +96,14 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 .card img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
 .card.empty { border: 2px dashed #4a5a6e; }
 .card.playable { border-color: var(--playable); }
+/* Not by color alone: a mark in the corner of whatever fits or takes the card. */
+.card.playable::after, .card.target::after {
+  position: absolute; left: -4px; top: -6px; background: #000c; color: var(--target);
+  border-radius: 999px; font-size: 11px; line-height: 1; padding: 2px 4px; content: "✓";
+}
+.card.target::after { content: "▼"; }
+.mine .stock .card.playable { border-color: var(--target); box-shadow: 0 0 12px var(--target); }
+.card.new { outline: 2px dashed var(--muted); outline-offset: 1px; }
 .card.target { border-color: var(--target); box-shadow: 0 0 10px var(--target); }
 .card.selected { border-color: var(--select); transform: translateY(-6px); box-shadow: 0 0 10px var(--select); }
 .card.discard-ok { border-color: var(--accent); }
@@ -106,10 +116,11 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 
 .pile { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .pile .label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.mine .pile .label { max-width: var(--pile-w); white-space: normal; text-align: center; line-height: 1.15; }
 .pile .label b { color: var(--text); }
 .pile .under { font-size: 10px; color: var(--muted); min-height: 14px; max-width: var(--card-w);
                overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mine .stock .card:not(.empty) { border-color: #a0662a; }
+.mine .stock .card:not(.empty):not(.playable) { border-color: #a0662a; }
 .mine .stock .card.selected { border-color: var(--select); }
 .gap { width: 8px; }
 
@@ -127,7 +138,11 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 .builds .card, .mine .card { width: var(--pile-w); }
 .pile .under { max-width: var(--pile-w); }
 
-#prompt { min-height: 2.8em; margin: 10px 0 6px; font-size: 14px; }
+#prompt { min-height: 2.8em; margin: 10px 0 2px; font-size: 14px; }
+#prompt .flash { color: var(--select); font-weight: 600; }
+#prompt .called { color: var(--muted); font-weight: 700; }
+#recap { margin: 0 0 6px; font-size: 12.5px; color: var(--muted); }
+#recap:empty { display: none; }
 #prompt .hint { color: var(--select); font-weight: 600; }
 #prompt .win { color: var(--target); font-weight: 700; }
 #prompt .lose { color: var(--danger); font-weight: 700; }
@@ -139,7 +154,10 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 .tables { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 @media (min-width: 640px) { .tables { grid-template-columns: repeat(10, 1fr); } }
 .tables button { padding: 4px; line-height: 1.2; font-size: 13px; }
-.tables button small { display: block; font-size: 10px; letter-spacing: .1em; opacity: .85; }
+.tables button b { display: block; }
+.tables button small { display: block; font-size: 10px; opacity: .85; }
+.tables button small.who { font-size: 9.5px; white-space: nowrap; }
+.tables button small.marks { letter-spacing: .1em; }
 .tables .won { background: var(--won); border-color: var(--won); }
 .tables .open { background: var(--open); border-color: var(--open); }
 .tables .current { outline: 2px solid var(--select); }
@@ -163,3 +181,15 @@ summary { cursor: pointer; font-weight: 600; }
 #say { display: flex; gap: 6px; margin-top: 6px; }
 #say input { flex: 1; min-width: 0; min-height: 32px; }
 #help p { font-size: 13px; color: var(--muted); }
+
+/* A 320px phone: no spare gap, so the stockpile and four discard piles share one row. */
+@media (max-width: 359px) {
+  .gap { display: none; }
+  .pile .label { font-size: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card { transition: none; }
+  .card.selected { transform: none; }
+  .card.hinted { animation: none; box-shadow: 0 0 14px var(--select); }
+}

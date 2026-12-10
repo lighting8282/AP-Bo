@@ -4,7 +4,8 @@
 import { readFileSync } from "node:fs";
 
 import { ITEM_NAME_TO_ID, LOCATION_NAME_TO_ID, TABLES, describeTable } from "../src/data.js";
-import { BoSession, Stats } from "../src/session.js";
+import { BoSession, Stats, resultText } from "../src/session.js";
+import { PLAYING, STALLED, WON } from "../src/engine.js";
 import { ScriptedRng } from "./scripted_rng.mjs";
 
 const fx = JSON.parse(readFileSync(new URL("./session_fixtures.json", import.meta.url), "utf8"));
@@ -75,6 +76,63 @@ fx.mulligans.forEach((m, i) => {
   same(t.seat.hand.length, m.before.length, `mulligan ${i} keeps the hand size`);
 });
 
+fx.results.forEach((r, i) => {
+  const s = new BoSession({ checks_per_table: 3 }, new ScriptedRng(r.rng));
+  s.setItems(Array.from({ length: 10 }, (_, k) => `Table ${k + 1} Unlocked`));
+  const t = s.start(r.table);
+  r.oppStock.forEach((n, k) => { t.seats[k + 1].stock = t.seats[k + 1].stock.slice(0, n); });
+  t.turns = r.turns;
+  if (r.end === "won") [t.state, t.winner] = [WON, 0];
+  else if (r.end === "lost") [t.state, t.winner] = [WON, 1];
+  else if (r.end === "forfeit") s.forfeit();
+  else if (r.end === "death") s.forfeit("Ada");
+  else t.state = STALLED;
+  const res = s.settle();
+  same({ text: resultText(res), lost: res.lost, called: res.called, payload: s.stats.toPayload() },
+    { text: r.text, lost: r.lost, called: r.called, payload: r.payload }, `result ${i} (${r.end})`);
+});
+
+{
+  // An unspent Spare Wild keeps a dry game going: you can still play it.
+  const s = new BoSession({});
+  s.setItems(["Table 1 Unlocked", "Spare Wild"]);
+  const t = s.start(1);
+  for (const seat of t.seats) {
+    seat.hand = [];
+    seat.discards = seat.discards.map(() => []);
+  }
+  t.seats[0].stock = [5];
+  t.seats[1].stock = [7, 9];
+  t.builds = t.builds.map(() => [1, 2, 3]);
+  t.drawPile = [];
+  t.setAside = [];
+  t.current = 1;
+  t.passes = 0;
+  s.syncReserve();
+  t.startTurn();
+  same(t.state, PLAYING, "a pending Spare Wild keeps the game from being called");
+  s.setItems(["Table 1 Unlocked"]);
+  t.startTurn();
+  same(t.state, STALLED, "without one, the same table is called");
+}
+
+{
+  // A dry deck and an empty hand, but a wild on a discard pile still fits.
+  const s = new BoSession({});
+  s.setItems(["Table 1 Unlocked"]);
+  const t = s.start(1);
+  t.current = 0;
+  t.seat.hand = [];
+  t.seat.stock = [9]; // out of reach, so no line is worth playing
+  t.seat.discards = t.seat.discards.map(() => []);
+  t.seat.discards[0] = [0];
+  t.builds = t.builds.map(() => [1, 2, 3]);
+  t.drawPile = [];
+  t.setAside = [];
+  same(s.hint().text, "Nothing worth playing (you could still play the top of discard pile 1 onto build pile 1). "
+    + "Use Auto turn (/auto) to pass.", "hint names a legal play it would not make");
+}
+
 {
   // An empty hand on your turn: the deck ran dry.
   const s = new BoSession({});
@@ -85,7 +143,7 @@ fx.mulligans.forEach((m, i) => {
   t.seat.discards = t.seat.discards.map(() => []);
   t.drawPile = [];
   t.setAside = [];
-  same(s.hint().text, "You have no cards to discard and nothing to play. Press Auto to pass.", "hint with an empty hand");
+  same(s.hint().text, "You have no cards to discard and nothing to play. Use Auto turn (/auto) to pass.", "hint with an empty hand");
 }
 
 for (const f of failures.slice(0, 10)) console.log(`FAIL ${f}`);

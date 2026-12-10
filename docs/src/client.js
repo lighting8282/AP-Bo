@@ -5,10 +5,12 @@
 // on one slot. Nothing is saved until the restore has landed, or the empty
 // stats built on connect would overwrite the real ones.
 
-import { Client } from "../node_modules/archipelago.js/dist/index.js?v=d94aea6c";
+import { Client } from "../node_modules/archipelago.js/dist/index.js?v=fb7def3e";
 
-import { DISCARD_PILE, GAME_NAME, TABLE_COUNT, tableUnlock } from "./data.js?v=d94aea6c";
-import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=d94aea6c";
+import {
+  AP_POINT, DISCARD_PILE, GAME_NAME, TABLE_COUNT, tableUnlock,
+} from "./data.js?v=fb7def3e";
+import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=fb7def3e";
 
 /** Free play is the printed game: every table open, four discard piles. */
 const FREE_PLAY_SLOT = Object.freeze({ goal: GOAL_ALL_TABLES, checks_per_table: 3, store_slots: 0 });
@@ -19,6 +21,10 @@ const FREE_PLAY_ITEMS = [
 const FREE_PLAY_KEY = "apbo_free_play";
 
 export class BoClient {
+  /**
+   * onLog(text, notice): notice is true for news worth showing next to the
+   * hand (a DeathLink, an item, the goal), not only in the log.
+   */
   constructor({ onUpdate = () => {}, onLog = () => {}, onMessage = () => {} } = {}) {
     this.client = new Client();
     this.session = new BoSession();
@@ -40,13 +46,13 @@ export class BoClient {
     this.client.messages.on("message", (text, nodes) => this.onMessage(text, nodes));
     this.client.deathLink.on("deathReceived", (source, _time, cause) => {
       if (!this.connected || !this.session.deathLink) return;
-      this.onLog(`DeathLink from ${source}${cause ? `: ${cause}` : ""}`);
+      this.onLog(`DeathLink from ${source}${cause ? `: ${cause}` : ""}`, true);
       if (!this.session.table || this.session.gameOver) {
         this.onLog("No game in progress, so nothing to lose.");
         return;
       }
       this.killed = true;
-      this.session.forfeit();
+      this.session.forfeit(source || "another player");
       this.afterAction();
     });
     this.client.socket.on("disconnected", () => {
@@ -71,7 +77,7 @@ export class BoClient {
 
   // -- free play -------------------------------------------------------------
   startFreePlay({ fresh = false } = {}) {
-    // "Just play" is on the form "Change" opens while still connected. The
+    // "Just play" is on the form "Connection…" opens while still connected. The
     // room's listeners stay registered, so a live socket went on feeding the
     // slot's items into the free-play deck. Leave the room first.
     this.client.socket.disconnect();
@@ -136,9 +142,16 @@ export class BoClient {
     // Free play deals its own items; the room's are not part of it.
     if (this.offline) return;
     const before = this.session.unlockedTables;
+    const counts = { ...this.session.counts };
     this.session.setItems(this.client.items.received.map((item) => item.name));
     if (this.connected) {
-      for (const t of this.session.unlockedTables) if (!before.has(t)) this.onLog(`Table ${t} unlocked.`);
+      for (const t of this.session.unlockedTables) if (!before.has(t)) this.onLog(`Table ${t} unlocked.`, true);
+      // Power items, traps and fillers: say what arrived, not only tables.
+      for (const [name, n] of Object.entries(this.session.counts)) {
+        if (name.startsWith("Table ") || name === AP_POINT) continue;
+        const fresh = n - (counts[name] ?? 0);
+        if (fresh > 0) this.onLog(`Received: ${name}${fresh > 1 ? ` x${fresh}` : ""}.`, true);
+      }
     }
     this.onUpdate();
   }
@@ -181,7 +194,8 @@ export class BoClient {
       const result = s.settle();
       this.onLog(resultText(result));
       changed = true;
-      if (!result.won && this.connected && s.deathLink && !this.killed) {
+      // A called game (nobody out) is not a loss and sends no death.
+      if (result.lost && this.connected && s.deathLink && !this.killed) {
         const name = this.#self()?.name ?? "A player";
         this.client.deathLink.sendDeathLink(name, "lost at AP Bo");
         this.onLog("DeathLink sent.");
@@ -192,6 +206,7 @@ export class BoClient {
       const fresh = s.newChecks();
       if (fresh.length && this.connected) {
         this.client.check(...fresh);
+        this.onLog(`Sent ${fresh.length} ${fresh.length === 1 ? "check" : "checks"}.`);
         changed = true;
       }
     }
@@ -199,7 +214,7 @@ export class BoClient {
     if (s.goalMet && !this.goalSent && this.connected) {
       this.client.goal();
       this.goalSent = true;
-      this.onLog("Goal complete!");
+      this.onLog("Goal complete!", true);
     }
     this.onUpdate();
   }

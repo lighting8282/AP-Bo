@@ -175,3 +175,61 @@ class TestNothingCarriesToTheNextSlot(unittest.IsolatedAsyncioTestCase):
         ctx.pending_locations = [12345]
         connect(ctx, "A", 1)
         self.assertEqual(ctx.pending_locations, [12345])
+
+
+class TestDeathLinkOnlyForALoss(unittest.IsolatedAsyncioTestCase):
+    def playing(self) -> BoContext:
+        ctx = context()
+        connect(ctx, "A", 1, death_link=1)
+        ctx.server = OpenServer()
+        ctx.session.set_items(["Table 1 Unlocked"])
+        ctx.session.start(1)
+        return ctx
+
+    async def test_a_loss_while_disconnected_sends_none_later(self) -> None:
+        # The desktop queued it and sent it on reconnect, though the reconnect
+        # discards that game; the browser never sent one.
+        ctx = self.playing()
+        ctx.server.socket.closed = True
+        ctx.session.forfeit()
+        ctx.after_action()
+        self.assertFalse(ctx.death_link_pending)
+        ctx.server.socket.closed = False
+        await one_pass(ctx)
+        self.assertNotIn("Bounce", [m["cmd"] for m in ctx.sent])
+
+    async def test_a_called_game_sends_no_death(self) -> None:
+        # Nobody out is not a loss: it used to kill everyone linked.
+        ctx = self.playing()
+        ctx.session.table.state = State.STALLED
+        ctx.after_action()
+        self.assertFalse(ctx.death_link_pending)
+        self.assertIn("doesn't count as a loss", ctx.notices[-1])
+
+    async def test_a_forfeit_sends_one(self) -> None:
+        ctx = self.playing()
+        ctx.session.forfeit()
+        ctx.after_action()
+        self.assertTrue(ctx.death_link_pending)
+        self.assertEqual(ctx.notices[-1], "You forfeited Table 1. It counts as a loss.")
+
+    async def test_a_death_received_is_reported_as_such_and_not_sent_back(self) -> None:
+        ctx = self.playing()
+        ctx.on_deathlink({"source": "Ada", "time": 1.0})
+        self.assertFalse(ctx.death_link_pending)
+        self.assertEqual(ctx.notices[-1], "You lost Table 1 to a DeathLink from Ada.")
+
+
+class TestRefusalsReachTheTab(unittest.IsolatedAsyncioTestCase):
+    async def test_a_refused_table_is_said_in_the_tab(self) -> None:
+        # Clicking another table mid-game used to print only to the console.
+        ctx = context()
+        connect(ctx, "A", 1)
+        ctx.session.set_items(["Table 1 Unlocked", "Table 2 Unlocked"])
+        processor = BoCommandProcessor(ctx)
+        processor.output = lambda text: None
+        processor._cmd_play("1")
+        ctx.notices.clear()
+        processor._cmd_play("2")
+        self.assertEqual(ctx.notices, ["Finish (or /forfeit) the current game first."])
+
