@@ -163,8 +163,8 @@ Presets:
 ## DeathLink
 
 A death is a lost game: an opponent wins, or you forfeit (leaving a game for another table
-forfeits it). A game called with nobody out is not a loss and sends no death, and neither
-client sends one for a game lost while disconnected from the room.
+forfeits it). A game called with nobody out is not a loss and sends no death. Neither does a
+game lost while disconnected from the room: only play while connected counts.
 
 When someone else dies, your current game is forfeited; if you are between games, nothing
 happens. When you lose a game, everyone linked dies. A game you lost because of an incoming
@@ -197,6 +197,66 @@ Both the desktop client and the web client have these.
 
 1-9, 0 and - select hand cards 1-11, S the stockpile, Shift+1-4 your discard piles, B then 1-4 a
 build pile, H hint, U or Ctrl+Z undo, A auto turn, Esc deselect.
+
+## FAQ
+
+**Is this Skip-Bo?**
+It uses the same rules, with an Archipelago layer on top: tables, items and checks. It's an
+unofficial fan project (see the note at the end).
+
+**Do I need an Archipelago room to play?**
+No. In the web client, *Just play* opens every table with four discard piles and no server.
+Free play keeps its own stats in your browser and sends no checks.
+
+**Can I play on my phone?**
+Yes. Use the web client. It works on screens down to 320 pixels wide.
+
+**Why can't the web client connect to my room?**
+Browsers only allow secure (`wss://`) connections from a secure page. Rooms on archipelago.gg
+work; a room hosted on your own PC needs the desktop client.
+
+**Can I switch between the desktop and web clients?**
+Yes. Your stats are saved on the Archipelago server, so both clients pick up where the other
+left off on the same slot.
+
+**My game ended with nobody winning. Did I lose?**
+No. When the deck and the set-aside piles run out and nobody can play, the game is called.
+A called game is not a loss, sends no DeathLink and doesn't count as a game played.
+
+**Does leaving a game count as a loss?**
+Yes. Forfeiting, or starting another table in the middle of a game, counts as a loss and
+sends a DeathLink if it's on. The web client asks before you leave a game; the desktop
+client asks before Forfeit.
+
+**Do I have to win to get the Pile Completed check?**
+No. It's sent the moment you finish a build pile with a 12, even if you lose that game.
+
+**A table is in logic but I keep losing. Is something wrong?**
+No. In logic means the table can be won with the power you have, not that every game is won.
+Tables 9 and 10 are hard even with every power item. Each try is a fresh deal, so keep
+playing.
+
+**Which items make me stronger?**
+The four power items: Extra Discard Pile, Hand Size Upgrade, Bo Card and Stockpile Shrink.
+Only 2 Bo Cards count toward power in logic, but every one you get still helps in play.
+
+**When can I use a Mulligan or a Spare Wild?**
+A Mulligan works only before your first move of a game. A Spare Wild works any time on your
+turn. Both are kept until you use them.
+
+**How long does a trap last?**
+One game. A trap applies to your next game, then it's used up.
+
+**Why can't I buy a store slot?**
+Each slot opens once you have *received* enough AP Points in total; spending points doesn't
+close it again. Slot 5, for example, opens at 6 points received. The store shows each slot's
+price and when it opens.
+
+**Can I play while disconnected?**
+You can, but only play while connected counts. If the room drops, both clients tell you, and
+the game in progress keeps going. Nothing you do until you reconnect sends checks or a DeathLink,
+and reconnecting reloads your saved stats from the room, so those games and any items you used
+in them don't carry over.
 
 ---
 

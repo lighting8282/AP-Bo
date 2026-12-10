@@ -55,6 +55,10 @@ def describe_table(session: BoSession) -> list[str]:
     return lines
 
 
+#: Said when the room drops; the browser says the same.
+DROPPED = "Disconnected. Nothing you play counts until you reconnect."
+
+
 class BoCommandProcessor(ClientCommandProcessor):
     ctx: BoContext
 
@@ -270,6 +274,12 @@ class BoContext(CommonContext):
         super().reset_server_state()
         self.finished_game = False
 
+    async def connection_closed(self) -> None:
+        was_in_room = self.slot is not None and self.session_ready
+        await super().connection_closed()
+        if was_in_room:
+            self.notify(DROPPED)
+
     async def disconnect(self, *args, **kwargs) -> None:
         self.session_ready = False
         await super().disconnect(*args, **kwargs)
@@ -370,6 +380,11 @@ class BoContext(CommonContext):
             self._killed = False
         if self.restore_state != "done":
             return  # stats are not trustworthy until the restore lands
+        if not self.logged_in:
+            # Only play while connected counts, as in the browser: the
+            # reconnect reloads the saved stats, so a check earned now would
+            # be sent for progress that is no longer on record.
+            return
         new = s.new_checks()
         if new:
             self.pending_locations.extend(new)

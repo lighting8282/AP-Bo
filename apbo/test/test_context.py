@@ -10,13 +10,16 @@ import ModuleUpdate
 
 ModuleUpdate.update_ran = True
 
-from ..client.context import BoCommandProcessor, BoContext
+from ..client.context import DROPPED, BoCommandProcessor, BoContext
 from ..client.session import BoSession
 from ..game.engine import State
 
 
 class OpenSocket:
     closed = False
+
+    async def close(self) -> None:
+        self.closed = True
 
 
 class OpenServer:
@@ -123,6 +126,7 @@ class TestNothingCarriesToTheNextSlot(unittest.IsolatedAsyncioTestCase):
     async def test_spending_a_filler_is_saved_at_once(self) -> None:
         ctx = context()
         connect(ctx, "A", 1)
+        ctx.server = OpenServer()
         ctx.on_package("Retrieved", {"keys": {ctx.save_key: None}})
         ctx.save_pending = False
         ctx.session.set_items(["Table 1 Unlocked", "Spare Wild"])
@@ -175,6 +179,50 @@ class TestNothingCarriesToTheNextSlot(unittest.IsolatedAsyncioTestCase):
         ctx.pending_locations = [12345]
         connect(ctx, "A", 1)
         self.assertEqual(ctx.pending_locations, [12345])
+
+
+class TestOnlyPlayWhileConnectedCounts(unittest.IsolatedAsyncioTestCase):
+    """The browser never sent what was earned offline; the desktop queued it
+    and sent it on reconnect, for progress the reconnect had thrown away."""
+
+    def in_room(self) -> BoContext:
+        ctx = context()
+        connect(ctx, "A", 1)
+        ctx.server = OpenServer()
+        ctx.on_package("Retrieved", {"keys": {ctx.save_key: None}})
+        ctx.session.set_items(["Table 1 Unlocked"])
+        return ctx
+
+    async def test_a_check_earned_while_disconnected_is_not_queued(self) -> None:
+        ctx = self.in_room()
+        ctx.server.socket.closed = True
+        ctx.session.stats.games_won = 1
+        ctx.session.stats.tables_won.add(1)
+        ctx.after_action()
+        self.assertEqual(ctx.pending_locations, [])
+        connect(ctx, "A", 1)  # the reconnect starts over from the saved stats
+        ctx.server = OpenServer()
+        ctx.on_package("Retrieved", {"keys": {ctx.save_key: None}})
+        ctx.after_action()
+        await one_pass(ctx)
+        self.assertNotIn("LocationChecks", [m["cmd"] for m in ctx.sent])
+
+    async def test_the_same_check_is_queued_while_connected(self) -> None:
+        ctx = self.in_room()
+        ctx.session.stats.games_won = 1
+        ctx.after_action()
+        self.assertEqual(len(ctx.pending_locations), 1)
+
+    async def test_a_dropped_room_says_play_does_not_count(self) -> None:
+        ctx = self.in_room()
+        await ctx.connection_closed()
+        self.assertIn(DROPPED, ctx.notices)
+
+    async def test_closing_before_any_room_says_nothing(self) -> None:
+        ctx = context()
+        ctx.server = OpenServer()
+        await ctx.connection_closed()
+        self.assertEqual(ctx.notices, [])
 
 
 class TestDeathLinkOnlyForALoss(unittest.IsolatedAsyncioTestCase):

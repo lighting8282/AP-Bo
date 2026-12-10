@@ -6,14 +6,14 @@
 // again sends it to the first pile it fits. A selected hand card plus a tap
 // on one of your discard piles discards it and ends the turn.
 
-import { WILD, cardFile, cardName } from "./cards.js?v=fb7def3e";
+import { WILD, cardFile, cardName } from "./cards.js?v=6bd10167";
 import {
   MULLIGAN, LOCKED_DISCARD, RIVAL_WILD, SPARE_WILD, STACKED_STOCK, STOCK_SHRINK, STORE_PRICES,
   TABLES, TIERS, describeTable,
-} from "./data.js?v=fb7def3e";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=fb7def3e";
-import { HUMAN, resultText } from "./session.js?v=fb7def3e";
-import { BoClient } from "./client.js?v=fb7def3e";
+} from "./data.js?v=6bd10167";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=6bd10167";
+import { HUMAN, resultText } from "./session.js?v=6bd10167";
+import { BoClient } from "./client.js?v=6bd10167";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -380,6 +380,9 @@ function renderHeader() {
     status.className = "ok";
   } else if (ui.connectError) {
     status.textContent = ui.connectError;
+    status.className = "err";
+  } else if (client.disconnected) {
+    status.textContent = "disconnected: play doesn't count";
     status.className = "err";
   } else {
     status.textContent = "not connected";

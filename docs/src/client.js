@@ -5,12 +5,12 @@
 // on one slot. Nothing is saved until the restore has landed, or the empty
 // stats built on connect would overwrite the real ones.
 
-import { Client } from "../node_modules/archipelago.js/dist/index.js?v=fb7def3e";
+import { Client } from "../node_modules/archipelago.js/dist/index.js?v=6bd10167";
 
 import {
   AP_POINT, DISCARD_PILE, GAME_NAME, TABLE_COUNT, tableUnlock,
-} from "./data.js?v=fb7def3e";
-import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=fb7def3e";
+} from "./data.js?v=6bd10167";
+import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=6bd10167";
 
 /** Free play is the printed game: every table open, four discard piles. */
 const FREE_PLAY_SLOT = Object.freeze({ goal: GOAL_ALL_TABLES, checks_per_table: 3, store_slots: 0 });
@@ -19,6 +19,8 @@ const FREE_PLAY_ITEMS = [
   DISCARD_PILE, DISCARD_PILE,
 ];
 const FREE_PLAY_KEY = "apbo_free_play";
+/** Said when the room drops; the desktop client says the same. */
+export const DROPPED = "Disconnected. Nothing you play counts until you reconnect.";
 
 export class BoClient {
   /**
@@ -32,6 +34,7 @@ export class BoClient {
     this.onLog = onLog;
     this.onMessage = onMessage;
     this.connected = false;
+    this.disconnected = false; // the room dropped while you were in it
     this.offline = false;
     this.restoreState = "needed";
     this.goalSent = false;
@@ -55,11 +58,16 @@ export class BoClient {
       this.session.forfeit(source || "another player");
       this.afterAction();
     });
-    this.client.socket.on("disconnected", () => {
-      this.connected = false;
-      this.onLog("Disconnected.");
-      this.onUpdate();
-    });
+    this.client.socket.on("disconnected", () => this.dropped());
+  }
+
+  /** The room closed: play goes on, but only play while connected counts. */
+  dropped() {
+    if (!this.connected) return;
+    this.connected = false;
+    this.disconnected = true;
+    this.onLog(DROPPED, true);
+    this.onUpdate();
   }
 
   #self() {
@@ -80,8 +88,10 @@ export class BoClient {
     // "Just play" is on the form "Connection…" opens while still connected. The
     // room's listeners stay registered, so a live socket went on feeding the
     // slot's items into the free-play deck. Leave the room first.
-    this.client.socket.disconnect();
+    // Not connected first: leaving on purpose is not a dropped room.
     this.connected = false;
+    this.disconnected = false;
+    this.client.socket.disconnect();
     this.offline = true;
     this.goalSent = false;
     this.session = new BoSession(FREE_PLAY_SLOT);
@@ -123,6 +133,7 @@ export class BoClient {
     if (password) options.password = password;
     const slotData = await this.client.login(url, slotName, GAME_NAME, options);
     this.offline = false;
+    this.disconnected = false;
     this.session = new BoSession(slotData);
     this.session.autoStock = this.autoStockPref;
     this.session.reported = new Set(this.client.room.checkedLocations);
