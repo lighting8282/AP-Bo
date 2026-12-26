@@ -7,7 +7,7 @@
 <meta name="description" content="AP Bo for Archipelago, in the browser. Connect to a multiworld room or just play.">
 <title>AP Bo</title>
 <link rel="icon" href="assets/cards/wild.png">
-<link rel="stylesheet" href="style.css?v=3542268b">
+<link rel="stylesheet" href="style.css?v=9e244cdd">
 </head>
 <body>
 <header>
@@ -41,8 +41,6 @@
     <div id="hand" class="row hand"></div>
 
     <p id="prompt" aria-live="polite"></p>
-    <p id="recap" aria-live="polite"></p>
-
     <div id="actions" class="actions">
       <button type="button" data-act="hint" title="Hint (H): suggest a move">Hint</button>
       <button type="button" data-act="undo" title="Undo (U or Ctrl+Z)">Undo</button>
@@ -53,6 +51,7 @@
       <button type="button" data-act="autostock" aria-pressed="false" title="Play your stockpile card by itself whenever a number fits. Wilds still wait for you.">Auto-stock</button>
       <button type="button" data-act="forfeit" title="Give up this game. It counts as a loss.">Forfeit</button>
     </div>
+    <p id="recap" aria-live="polite"></p>
 
     <h2>Tables <small id="tables-legend">P pile · W won · D dominant</small></h2>
     <div id="tables" class="tables"></div>
@@ -96,13 +95,13 @@
       <p>From a room you can also get Mulligans (redraw your opening hand before your first
         move), Spare Wilds (add a wild to your hand on your turn) and traps such as Locked
         Discard, which locks one of your discard piles for a game. The store sells checks
-        for AP Points.</p>
-      <p>Keys: 1-9, 0 and - hand cards · S stockpile · Shift+1-4 discard piles · B then 1-4
-        build piles · H hint · U undo · A auto turn · Esc deselect.</p>
+        for AP Points; each slot opens once you have received enough of them.</p>
+      <p>Keys: 1-9, 0 and - hand cards · S stockpile · Shift+1-4, or D then 1-4,
+        discard piles · B then 1-4 build piles · H hint · U undo · A auto turn · Esc deselect.</p>
     </details>
   </aside>
 </main>
 
-<script type="module" src="src/ui.js?v=3542268b"></script>
+<script type="module" src="src/ui.js?v=9e244cdd"></script>
 </body>
 </html>

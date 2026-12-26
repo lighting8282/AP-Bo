@@ -1,5 +1,5 @@
 // Names, IDs and tables shared with the Python world. Mirrors apbo/data.py
-// and apbo/game/tables.py; docs/test/tables_test.mjs fails if they drift.
+// and apbo/game/tables.py; docs/test/session_test.mjs fails if they drift.
 
 export const GAME_NAME = "AP_Bo";
 export const TABLE_COUNT = 10;

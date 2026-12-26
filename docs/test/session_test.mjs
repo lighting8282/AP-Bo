@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 
 import { ITEM_NAME_TO_ID, LOCATION_NAME_TO_ID, TABLES, describeTable } from "../src/data.js";
-import { BoSession, Stats, resultText } from "../src/session.js";
+import { BoSession, Stats, resultText, youText } from "../src/session.js";
 import { PLAYING, STALLED, WON } from "../src/engine.js";
 import { ScriptedRng } from "./scripted_rng.mjs";
 
@@ -61,9 +61,9 @@ fx.starts.forEach((st, i) => {
   s.setItems(st.items);
   const t = s.start(st.table);
   same({
-    notes: s.trapNotes, trapsUsed: s.stats.trapsUsed, levels: s.levels,
+    notes: s.trapNotes, lockedPile: s.lockedPile, trapsUsed: s.stats.trapsUsed, levels: s.levels,
     seats: t.seats.map((x) => ({ stock: x.stock, hand: x.hand, slots: x.discardSlots, handSize: x.handSize })),
-  }, { notes: st.notes, trapsUsed: st.trapsUsed, levels: st.levels, seats: st.seats }, `start ${i}`);
+  }, { notes: st.notes, lockedPile: st.lockedPile, trapsUsed: st.trapsUsed, levels: st.levels, seats: st.seats }, `start ${i}`);
 });
 
 fx.mulligans.forEach((m, i) => {
@@ -90,7 +90,31 @@ fx.results.forEach((r, i) => {
   const res = s.settle();
   same({ text: resultText(res), lost: res.lost, called: res.called, payload: s.stats.toPayload() },
     { text: r.text, lost: r.lost, called: r.called, payload: r.payload }, `result ${i} (${r.end})`);
+  same(resultText({ ...res, counted: false }), r.uncounted, `result ${i} while disconnected`);
 });
+
+// What each client says for the same event, refusal or dry hand.
+for (const [event, text] of fx.words.events) same(youText(event), text, `event "${event}"`);
+for (const h of fx.words.hints) {
+  const s = new BoSession({});
+  s.setItems(["Table 1 Unlocked", ...(h.spare ? ["Spare Wild"] : [])]);
+  const [me] = s.start(1).seats;
+  [me.hand, me.stock, me.discards] = [[], h.stock, [[], [], [], []]];
+  same(s.hint().text, h.text, `dry hint with ${h.spare} Spare Wilds on a ${h.stock}`);
+}
+{
+  const s = new BoSession({ store_slots: 8 });
+  s.setItems(["Table 1 Unlocked"]);
+  s.start(1);
+  const tries = { undo: () => s.undo(), "discard 3": () => s.discard(0, 3),
+    "discard 4": () => s.discard(0, 4), "discard -1": () => s.discard(0, -1) };
+  for (const [name, text] of fx.words.refusals) {
+    let said = null;
+    try { tries[name](); } catch (err) { said = err.message; }
+    same(said, text, `refusal of ${name}`);
+  }
+  fx.words.store.forEach((text, n) => same(s.canBuy(n), text, `store slot ${n}`));
+}
 
 {
   // An unspent Spare Wild keeps a dry game going: you can still play it.

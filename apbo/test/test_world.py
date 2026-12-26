@@ -1,8 +1,11 @@
 import json
 import pathlib
 
+from BaseClasses import LocationProgressType
+
 from ..data import GAME_NAME, ITEM_NAME_TO_ID, LOCATION_NAME_TO_ID, TABLE_COUNT
 from ..game.tables import TABLES
+from ..items import FARMING_CHECKS, choose_starting_tables
 from . import BoTestBase
 
 
@@ -24,7 +27,7 @@ class TestDefault(BoTestBase):
         self.assertTrue(self.can_reach_location("Table 10 - Pile Completed"))
 
     def test_only_two_bo_cards_count_toward_power(self) -> None:
-        # 2 Extra Discard Piles + 4 Bo Cards won Table 10 as often as no items.
+        # The third and fourth are worth 2 to 5 points of win rate together.
         self.collect_by_name(["Table 10 Unlocked", "Extra Discard Pile"])
         self.collect(self.get_items_by_name("Bo Card"))
         self.assertFalse(self.can_reach_location("Table 10 - Won"))
@@ -40,6 +43,52 @@ class TestDefault(BoTestBase):
         later = next(t for t in range(1, 11) if t not in starting)
         self.collect_by_name([f"Table {later} Unlocked"])
         self.assertTrue(self.can_reach_location("Games Won: 12"))
+
+    def test_a_table_that_needs_power_needs_one_of_the_strong_items(self) -> None:
+        # 2 Extra Discard Piles passed for 2 power and barely helped.
+        self.collect_by_name(["Table 3 Unlocked", "Extra Discard Pile"])
+        self.collect(self.get_items_by_name("Bo Card")[:2])
+        self.assertFalse(self.can_reach_location("Table 3 - Won"))
+        self.collect(self.get_items_by_name("Stockpile Shrink")[:1])
+        self.assertTrue(self.can_reach_location("Table 3 - Won"))
+
+    def test_the_longest_checks_hold_nothing_required(self) -> None:
+        for name in FARMING_CHECKS:
+            self.assertIs(self.world.get_location(name).progress_type, LocationProgressType.EXCLUDED)
+
+    def test_a_tracker_rebuilds_the_same_starting_tables(self) -> None:
+        data = self.world.fill_slot_data()
+        self.assertEqual(data["starting_table_numbers"], self.world.starting_tables)
+        for tables in ([1, 2], [2, 4], [1, 4]):
+            seen = self.world.interpret_slot_data({**data, "starting_table_numbers": tables})
+            self.multiworld.re_gen_passthrough = {GAME_NAME: seen}
+            self.assertEqual(choose_starting_tables(self.world), tables)
+
+
+class TestAPriorityLocationIsLeftAlone(BoTestBase):
+    options = {"priority_locations": ["Games Won: 20"]}
+
+    def test_it_can_still_hold_required_items(self) -> None:
+        kept = [self.world.get_location(n).progress_type for n in FARMING_CHECKS]
+        self.assertEqual(kept.count(LocationProgressType.EXCLUDED), 2)
+
+
+class TestTooLittleFillerToSpare(BoTestBase):
+    options = {"checks_per_table": 1, "store_slots": 8, "starting_tables": 1, "bo_card_items": 4}
+
+    def test_the_longest_checks_stay_open(self) -> None:
+        for name in FARMING_CHECKS:
+            self.assertIsNot(self.world.get_location(name).progress_type, LocationProgressType.EXCLUDED)
+
+
+class TestALongRunOfWins(BoTestBase):
+    options = {"goal": 2, "games_to_win": 12}
+
+    def test_the_goal_asks_for_what_the_check_does(self) -> None:
+        self.assertFalse(self.can_reach_location("Goal"))
+        self.collect(self.get_items_by_name("Stockpile Shrink")[:2])
+        self.assertTrue(self.can_reach_location("Games Won: 12"))
+        self.assertTrue(self.can_reach_location("Goal"))
 
 
 class TestAllTablesDominant(BoTestBase):

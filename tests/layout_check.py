@@ -95,7 +95,7 @@ for name, size in (("800x600", (788, 475)), ("1024x768", (1010, 640)), ("1280x72
     s = BoSession({"checks_per_table": 3, "store_slots": 8}, random.Random(3))
     s.set_items([f"Table {i} Unlocked" for i in range(1, 11)] + ["Hand Size Upgrade"] * 2
                 + ["Bo Card"] * 4 + ["Mulligan", "Spare Wild"])
-    ctx = types.SimpleNamespace(session=s, notices=[], feed=[], session_ready=True,
+    ctx = types.SimpleNamespace(session=s, notices=[], feed=[], session_ready=True, disconnected=False,
                                 report_events=lambda quiet=False: None)
     view = gm.BoView(types.SimpleNamespace(ctx=ctx, commandprocessor=lambda command: None))
     view.size = size
@@ -125,6 +125,15 @@ for name, size in (("800x600", (788, 475)), ("1024x768", (1010, 640)), ("1280x72
     for part in ("opponents", "builds", "mine", "hand", "actions"):
         cards = [c for c in getattr(view, part).children if type(c) is not gm.Widget]
         check(max(c.right for c in cards) <= view.board.right + 1, f"{name}: {part} runs over the side")
+    ctx.disconnected = True  # the longest news line there is
+    ctx.notices[:] = ["You take back your last play."]
+    draw()
+    check("Disconnected" in view.news.text, f"{name}: a click hid that you are disconnected")
+    shown("disconnected", "header", "hand", "news", "status", "actions")
+    for button in view.store.children:
+        check(button.texture_size[0] <= button.width + 1 and button.texture_size[1] <= button.height + 1,
+              f"{name}: the text of {button.text!r} is cut off")
+    ctx.disconnected = False
     click(view, view.hand.children[-1].children[0])  # children run last to first
     check(view.selected == ("hand", 0), f"{name}: a click on the first hand card selected {view.selected}")
     s.forfeit()
@@ -136,6 +145,37 @@ for name, size in (("800x600", (788, 475)), ("1024x768", (1010, 640)), ("1280x72
     shown("next game", "header", "hand")
     spare = view.actions.to_window(*view.actions.pos)[1] - view.scroll.to_window(*view.scroll.pos)[1]
     print(f"{name}: {spare:.0f} px below the buttons, cards {view.card_h} px, log {'below' if view.width < gm.NARROW else 'beside'} the board")
+
+# Shortcuts keep out of text boxes and popups.
+view.manager.commandprocessor = lambda command: ran.append(command)
+view.manager.screens = types.SimpleNamespace(current_tab=types.SimpleNamespace(content=view))
+
+
+def press(char, modifiers=()):
+    handled = view._on_key(None, ord(char) if len(char) == 1 else 27, 0, char, list(modifiers))
+    settle()
+    return handled
+
+
+ran = []
+view.selected = None
+s.auto_stock = False
+press("1")
+check(view.selected == ("hand", 0), "1 selects the first hand card")
+press("d")
+check("Press 1-4 for a discard pile" in view.status.text, "D says it waits for a number")
+press("1")
+check(ran == ["/discard 1 1"], f"D then 1 discards the selected card: {ran}")
+view.manager.server_connect_bar = types.SimpleNamespace(focus=True)
+view.selected = None
+check(not press("1") and view.selected is None, "typing in the address bar played a card")
+view.manager.server_connect_bar.focus = False
+view._action("/forfeit")
+settle()
+check(not press("1") and view.selected is None, "a key played a card behind an open popup")
+check(not press("\x1b"), "Esc is kept from an open popup")
+popup = window.Window.children[0]
+check(isinstance(popup, gm.Popup), f"no popup is open: {popup}")
 
 print(f"layout: {len(failures)} failures")
 sys.exit(1 if failures else 0)

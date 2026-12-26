@@ -6,14 +6,14 @@
 // again sends it to the first pile it fits. A selected hand card plus a tap
 // on one of your discard piles discards it and ends the turn.
 
-import { WILD, cardFile, cardName } from "./cards.js?v=3542268b";
+import { WILD, cardFile, cardName } from "./cards.js?v=9e244cdd";
 import {
   MULLIGAN, LOCKED_DISCARD, RIVAL_WILD, SPARE_WILD, STACKED_STOCK, STOCK_SHRINK, STORE_PRICES,
-  TABLES, TIERS, describeTable,
-} from "./data.js?v=3542268b";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=3542268b";
-import { HUMAN, resultText } from "./session.js?v=3542268b";
-import { BoClient } from "./client.js?v=3542268b";
+  TABLES, TIERS, describeTable, storeGate,
+} from "./data.js?v=9e244cdd";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=9e244cdd";
+import { HUMAN, resultText, youText } from "./session.js?v=9e244cdd";
+import { BoClient } from "./client.js?v=9e244cdd";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -35,10 +35,11 @@ const ui = {
   eventGame: -1,
   flash: null,          // {text, until}: a refusal or news, shown next to the hand
   flashTimer: 0,
-  connectError: "",     // shown in the header until the next connect
+  connecting: false,
   recap: "",            // what the opponents just did
   fresh: null,          // hand cards from this index on were just drawn
-  buildKey: false,      // B was pressed: the next 1-4 picks a build pile
+  pileKey: "",          // "build" after B, "discard" after D: the next 1-4 picks one
+  lostFocus: "",        // the control the keyboard was on when a redraw took it away
 };
 
 const client = new BoClient({
@@ -69,7 +70,9 @@ function log(text, cls = "") {
  */
 function flash(text, ms = 4000) {
   const now = Date.now();
-  const joined = ui.flash && ui.flash.until > now ? `${ui.flash.text} ${text}` : text;
+  const shown = ui.flash && ui.flash.until > now ? ui.flash.text : "";
+  // The same wrong tap again says the same thing again: once is enough.
+  const joined = shown.includes(text) ? shown : `${shown} ${text}`.trim();
   ui.flash = { text: joined, until: now + ms };
   clearTimeout(ui.flashTimer);
   ui.flashTimer = setTimeout(() => {
@@ -94,12 +97,8 @@ function drainEvents() {
   }
   ui.eventCursor = Math.min(ui.eventCursor, t.events.length); // an undo shortens it
   for (const e of t.events.slice(ui.eventCursor)) {
-    if (e.seat === HUMAN) {
-      const [verb, ...rest] = e.text.split(" ");
-      log(`You ${verb.endsWith("s") ? verb.slice(0, -1) : verb} ${rest.join(" ")}`.trim(), "you");
-    } else {
-      log(e.seat < 0 ? e.text : `${t.seats[e.seat].name} ${e.text}`);
-    }
+    if (e.seat === HUMAN) log(youText(e.text), "you");
+    else log(e.seat < 0 ? e.text : `${t.seats[e.seat].name} ${e.text}`);
   }
   ui.eventCursor = t.events.length;
 }
@@ -170,6 +169,9 @@ async function runOpponents() {
   drainEvents();
 }
 
+/** What giving up a game costs right now. */
+const lossText = () => (client.disconnected ? "It won't count: you're disconnected." : "It counts as a loss.");
+
 /** The question to ask before an action that ends the game, if it needs one. */
 function warning(name) {
   const dl = deathLinkOn();
@@ -178,7 +180,7 @@ function warning(name) {
       + `${dl ? " If it loses, that sends a DeathLink to everyone linked." : ""}`;
   }
   if (name === "forfeit") {
-    return "Forfeit this game? It counts as a loss."
+    return `Forfeit this game? ${lossText()}`
       + `${dl ? " It also sends a DeathLink to everyone linked." : ""}`;
   }
   return "";
@@ -192,7 +194,7 @@ function act(name) {
   clearFlash();
   ui.hint = null;
   ui.selected = null;
-  ui.buildKey = false;
+  ui.pileKey = "";
   switch (name) {
     case "hint":
       attempt(() => { ui.hint = s.hint(); });
@@ -202,11 +204,12 @@ function act(name) {
       break;
     case "auto":
       if (attempt(() => s.autoTurn())) {
-        ui.fresh = null;
+        ui.fresh = s.table.seats[HUMAN].hand.length; // the refill comes after these
         runOpponents();
       }
       break;
     case "autogame":
+      ui.recap = ""; // it told of a turn long gone by the end
       attempt(() => s.autoGame());
       break;
     case "mulligan":
@@ -234,7 +237,7 @@ function act(name) {
 function startTable(n) {
   const s = session();
   const leaving = gameInProgress();
-  if (leaving && !window.confirm("Leave the current game? It counts as a loss."
+  if (leaving && !window.confirm(`Leave the current game? ${lossText()}`
     + `${deathLinkOn() ? " It also sends a DeathLink to everyone linked." : ""}`)) return;
   clearFlash();
   ui.selected = null;
@@ -315,6 +318,13 @@ function clickDiscard(p) {
     }
     return;
   }
+  const { table } = s;
+  if (s.myTurn && table.seats[HUMAN].discardTop(p) === null) {
+    flash(ui.selected ? "Only hand cards can be discarded."
+      : "Select a hand card first, then the discard pile to put it on.");
+    render();
+    return;
+  }
   select(["discard", p]);
 }
 
@@ -324,6 +334,7 @@ let focusables = new Map();
 
 function cardEl(card, {
   cls = "", empty = "", mini = false, onClick = null, count = null, label = "", focus = "",
+  selected = null,
 } = {}) {
   const node = el(onClick ? "button" : "div", `card ${mini ? "mini " : ""}${cls}`);
   if (onClick) {
@@ -346,6 +357,7 @@ function cardEl(card, {
   } else if (card === null || card === undefined) {
     node.setAttribute("aria-label", empty || "empty");
   }
+  if (selected !== null) node.setAttribute("aria-pressed", String(selected));
   if (count !== null) node.append(el("span", "count", String(count)));
   if (focus) {
     node.dataset.focus = focus;
@@ -365,7 +377,10 @@ function render() {
   const s = session();
   const t = s.table;
   const focused = document.activeElement;
-  const active = focused && typeof focused === "object" ? focused.dataset?.focus : undefined;
+  // Nowhere (the body) after an earlier redraw took your control away: go back
+  // to it once it returns, unless you have moved on yourself.
+  const active = focused?.dataset?.focus ?? focused?.dataset?.act
+    ?? (!focused || focused === document.body ? ui.lostFocus : "");
   focusables = new Map();
   if (t && ui.selected && (!s.myTurn || t.sourceCard(ui.selected) === null)) ui.selected = null;
   renderHeader(s);
@@ -379,21 +394,32 @@ function render() {
   renderTables(s);
   renderStore(s);
   // Every redraw replaced the control you were on: put the keyboard back on it.
-  const again = active && focusables.get(active);
-  if (again && !again.disabled && typeof again.focus === "function") again.focus();
+  ui.lostFocus = "";
+  if (!active) return;
+  let again = focusables.get(active);
+  // The last hand card was discarded: the one before it is the nearest.
+  if (!again && active.startsWith("hand-") && t) again = focusables.get(`hand-${t.seats[HUMAN].hand.length - 1}`);
+  if (again && !again.disabled && !again.hidden) again.focus?.();
+  else ui.lostFocus = active;
 }
 
 function renderHeader() {
   const status = $("status");
-  if (client.connected) {
-    status.textContent = `connected as ${$("slot").value}`;
+  const playing = client.connected || client.offline;
+  if (ui.connecting) {
+    status.textContent = "connecting...";
+    status.className = "";
+  } else if (client.connectError && (!playing || ui.editing)) {
+    // First while the form is open: under a green "free play" a failed
+    // connect looked like nothing had happened.
+    status.textContent = client.connectError;
+    status.className = "err";
+  } else if (client.connected) {
+    status.textContent = `connected as ${client.slotName}`;
     status.className = "ok";
   } else if (client.offline) {
     status.textContent = "free play";
     status.className = "ok";
-  } else if (ui.connectError) {
-    status.textContent = ui.connectError;
-    status.className = "err";
   } else if (client.disconnected) {
     status.textContent = "disconnected: play doesn't count";
     status.className = "err";
@@ -401,7 +427,6 @@ function renderHeader() {
     status.textContent = "not connected";
     status.className = "";
   }
-  const playing = client.connected || client.offline;
   $("connect").hidden = playing && !ui.editing;
   $("edit-connection").hidden = !playing || ui.editing;
   $("cancel-edit").hidden = !playing || !ui.editing;
@@ -436,6 +461,8 @@ function renderSummary(s) {
   add("Hand size", s.handSize, "Your hand is refilled to this many cards");
   add("Bo Cards", s.bonusWilds, "Wilds dealt into your hand at the start of every game, on top of your hand size");
   add("Stockpile Shrinks", s.count(STOCK_SHRINK), "Each takes 2 cards off your stockpile");
+  add("Power", s.power, "Power items you hold, of any kind (only 2 Bo Cards count). "
+    + "Logic compares it with what each table needs.");
   if (s.pending(MULLIGAN)) add("Mulligans", s.pending(MULLIGAN), "Redraw your opening hand, before your first move");
   if (s.pending(SPARE_WILD)) add("Spare Wilds", s.pending(SPARE_WILD), "Add a wild to your hand, any time on your turn");
   const traps = [STACKED_STOCK, LOCKED_DISCARD, RIVAL_WILD].filter((n) => s.pending(n));
@@ -495,7 +522,7 @@ function renderBuilds(t) {
     }
     const top = t.builds[b].length ? t.builds[b][t.builds[b].length - 1] : null;
     const label = el("span", "label");
-    label.append("needs ", el("b", "", String(t.needed(b))));
+    label.append(`#${b + 1} · needs `, el("b", "", String(t.needed(b))));
     let cls = glow.has(b) ? "target" : "";
     if (ui.hint && ui.hint.build === b) cls += " hinted";
     const what = top === null ? "empty" : `top ${top === WILD ? `wild as ${t.builds[b].length}` : top}`;
@@ -507,8 +534,9 @@ function renderBuilds(t) {
     box.append(pile);
   }
   const info = $("pile-info");
-  info.textContent = t ? `deck ${t.drawPile.length} · set aside ${t.setAside.length} · turn ${t.turns + 1}` : "";
-  info.title = "Set aside: completed build piles, shuffled back into the deck when it runs out";
+  info.textContent = t ? `deck ${t.drawPile.length} · set aside ${t.setAside.length} · turn ${session().turnNumber}` : "";
+  info.title = "Set aside: completed build piles, shuffled back into the deck when it runs out. "
+    + "Turn: how many you have had";
 }
 
 function renderMine(t) {
@@ -531,31 +559,37 @@ function renderMine(t) {
     cls: stockCls, empty: "empty", onClick: () => select(["stock", 0]),
     label: me.stockTop === null ? "Your stockpile, empty"
       : `Your stockpile, ${me.stock.length} left, top ${spoken(me.stockTop)}${stockFits ? ", fits a build pile" : ""}`,
-    focus: "stock",
+    focus: "stock", selected: sameSource(ui.selected, ["stock", 0]) ?? false,
   }));
   box.append(stock, el("span", "gap"));
 
   const handSelected = ui.selected && ui.selected[0] === "hand";
   for (let p = 0; p < MAX_DISCARD_PILES; p += 1) {
     const locked = p >= me.discardSlots;
+    // A trap's doing, or a pile you haven't been sent yet.
+    const shut = p === s.lockedPile ? "locked" : "not open";
     const stack = me.discards[p];
     const top = stack.length ? stack[stack.length - 1] : null;
     const pile = el("div", "pile");
-    pile.append(el("span", "label", locked ? "locked" : `Discard ${p + 1}`));
+    pile.append(el("span", "label", locked ? shut : `Discard ${p + 1}`));
     let cls = "";
-    if (locked) cls = "locked";
+    if (locked) cls = p === s.lockedPile ? "locked" : ""; // red is for the trap
     else if (sameSource(ui.selected, ["discard", p])) cls = "selected";
     else if (handSelected) cls = "discard-ok";
     else if (myTurn && fitsAny(t, top)) cls = "playable";
     if (sameSource(hint, ["discard", p]) || (ui.hint?.discard && ui.hint.discard[1] === p)) cls += " hinted";
     let label = `Your discard pile ${p + 1}`;
-    if (locked) label += ", locked this game";
+    if (locked) {
+      label += p === s.lockedPile ? ", locked this game by a trap"
+        : ", not open yet: each Extra Discard Pile opens one for your next game";
+    }
     else if (top === null) label += ", empty";
     else label += `, ${plural(stack.length, "card")}, top ${spoken(top)}${fitsAny(t, top) ? ", fits a build pile" : ""}`;
     if (handSelected && !locked) label += ". Discard the selected card here to end your turn";
     pile.append(cardEl(top, {
-      cls, empty: locked ? "locked" : "empty", count: stack.length > 1 ? stack.length : null,
+      cls, empty: locked ? shut : "empty", count: stack.length > 1 ? stack.length : null,
       onClick: locked ? null : () => clickDiscard(p), label, focus: `discard-${p}`,
+      selected: locked ? null : sameSource(ui.selected, ["discard", p]) ?? false,
     }));
     // What is buried under the top, so you can plan a dig.
     const buried = stack.slice(-5, -1).reverse().map(cardName).join(" ");
@@ -583,6 +617,7 @@ function renderHand(t) {
     if (isNew) cls += " new";
     box.append(cardEl(card, {
       cls, onClick: () => select(["hand", i]), focus: `hand-${i}`,
+      selected: sameSource(ui.selected, ["hand", i]) ?? false,
       label: `Hand card ${i + 1}: ${spoken(card)}${fits ? ", fits a build pile" : ""}${isNew ? ", just drawn" : ""}`,
     }));
   });
@@ -597,16 +632,21 @@ function renderPrompt(s, t) {
   const box = $("prompt");
   box.replaceChildren();
   const span = (cls, text) => box.append(el("span", cls, text));
-  if (ui.flash && ui.flash.until > Date.now()) {
-    span("flash", ui.flash.text);
+  const news = ui.flash && ui.flash.until > Date.now() ? ui.flash.text : "";
+  if (t && t.state !== PLAYING) {
+    // The result stays up: news goes after it, not over it.
+    const r = s.lastResult;
+    if (r) span(r.won ? "win" : r.lost ? "lose" : "called", `${resultText(r)} `);
+    if (news) span("flash", `${news} `);
+    box.append("Pick a table to play again.");
+  } else if (news) {
+    span("flash", news);
+  } else if (ui.pileKey) {
+    box.append(`Press 1-4 for a ${ui.pileKey} pile.`);
   } else if (!t) {
     box.textContent = client.connected || client.offline
       ? "Pick a table to sit down."
       : "Connect to your Archipelago room, or press Just play.";
-  } else if (t.state !== PLAYING) {
-    const r = s.lastResult;
-    if (r) span(r.won ? "win" : r.lost ? "lose" : "called", `${resultText(r)} `);
-    box.append("Pick a table to play again.");
   } else if (ui.busy || !s.myTurn) {
     // The last opponent's step hands the turn back before `busy` is let go.
     box.textContent = t.current === HUMAN ? "Opponents are playing..." : `${t.seat.name} is playing...`;
@@ -625,7 +665,8 @@ function renderPrompt(s, t) {
         + `${fromHand ? "Tap one of your discard piles to discard it and end your turn." : "Pick another card."}`);
     }
   } else if (!t.seat.hand.length) {
-    box.append("Your turn. Your hand is empty and the deck is dry: play what you can, then press Auto turn to pass.");
+    box.append("Your turn. Your hand is empty and the deck is dry: play what you can, then "
+      + `${s.pending(SPARE_WILD) ? "use a Spare Wild, or " : ""}press Auto turn to pass.`);
   } else {
     box.append("Your turn. Play onto the build piles; end your turn by discarding a hand card.");
   }
@@ -635,7 +676,9 @@ function renderPrompt(s, t) {
 function renderActions(s, t) {
   const playing = s.myTurn && !ui.busy;
   const set = (name, enabled) => {
-    document.querySelector(`[data-act="${name}"]`).disabled = !enabled;
+    const button = document.querySelector(`[data-act="${name}"]`);
+    button.disabled = !enabled;
+    focusables.set(name, button);
   };
   set("hint", playing);
   set("undo", playing && s.canUndo);
@@ -646,10 +689,11 @@ function renderActions(s, t) {
   set("forfeit", Boolean(t) && t.state === PLAYING && !ui.busy);
   const undo = document.querySelector('[data-act="undo"]');
   undo.title = playing && !s.canUndo && s.table && s.table.refills > 1
-    ? "Undo (U): can't go back past newly drawn cards, a stockpile play or a discard"
+    ? "Undo (U): can't go back past a stockpile play, newly drawn cards or a discard"
     : "Undo (U or Ctrl+Z)";
   const auto = document.querySelector('[data-act="autostock"]');
   auto.setAttribute("aria-pressed", String(s.autoStock));
+  focusables.set("autostock", auto);
   auto.textContent = `Auto-stock: ${s.autoStock ? "on" : "off"}`;
   // Free play never deals these items, so their buttons would only ever be grey.
   for (const [act, item, name] of [["mulligan", MULLIGAN, "Mulligan"], ["wild", SPARE_WILD, "Spare Wild"]]) {
@@ -697,10 +741,12 @@ function renderStore(s) {
   box.append(el("span", "", `AP Points: ${s.pointsLeft}`));
   for (let slot = 1; slot <= s.storeSlots; slot += 1) {
     const bought = s.stats.bought.has(slot);
+    // When it opens is on the button: a phone has no hover to show a title.
+    const opens = s.points < storeGate(slot) ? ` · opens at ${storeGate(slot)}` : "";
     const b = el("button", "small", bought ? `Slot ${slot}: bought`
-      : `Slot ${slot} · ${plural(STORE_PRICES[slot - 1], "point")}`);
+      : `Slot ${slot} · ${plural(STORE_PRICES[slot - 1], "point")}${opens}`);
     b.type = "button";
-    const refusal = bought ? "Bought" : s.canBuy(slot);
+    const refusal = bought ? "Bought" : client.disconnected ? "Reconnect to buy" : s.canBuy(slot);
     b.disabled = Boolean(refusal);
     if (refusal) b.title = refusal;
     b.dataset.focus = `slot-${slot}`;
@@ -708,6 +754,7 @@ function renderStore(s) {
     b.addEventListener("click", () => {
       try {
         client.buy(slot);
+        clearFlash();
         log(`Bought store slot ${slot}.`, "sys");
       } catch (err) {
         log(err.message, "sys");
@@ -737,6 +784,16 @@ function connectError(url, err) {
   if (location.protocol === "https:" && local) {
     return "This page can only reach secure (wss://) rooms. Use the desktop client for a room on your own PC.";
   }
+  const slot = $("slot").value.trim();
+  const reasons = {
+    InvalidSlot: `No slot called "${slot}" in this room.`,
+    InvalidGame: `"${slot}" is not an AP Bo slot.`,
+    InvalidPassword: "Wrong password for this room.",
+    IncompatibleVersion: "This room runs an Archipelago version this page can't join.",
+  };
+  const known = (err.errors ?? []).map((e) => reasons[e]).filter(Boolean);
+  if (known.length) return known.join(" ");
+  if (err.errors?.length) return `The room refused the connection: ${err.errors.join(", ")}.`;
   return `Could not connect: ${err.message ?? err}`;
 }
 
@@ -745,9 +802,10 @@ $("connect").addEventListener("submit", async (event) => {
   let url = $("url").value.trim();
   const slot = $("slot").value.trim();
   if (!url || !slot) {
-    ui.connectError = "Enter the server address and your slot name.";
-    log(ui.connectError, "sys");
-    flash(ui.connectError);
+    client.connectError = "Enter the server address and your slot name.";
+    log(client.connectError, "sys");
+    clearFlash();
+    flash(client.connectError);
     render();
     return;
   }
@@ -757,19 +815,27 @@ $("connect").addEventListener("submit", async (event) => {
   remember("apbo_url", $("url").value.trim());
   remember("apbo_slot", slot);
   $("connect-button").disabled = true;
-  $("status").textContent = "connecting...";
+  clearFlash();
+  client.connectError = "";
+  ui.connecting = true;
+  render();
   try {
-    await client.connect(url, slot, $("password").value);
+    if (!await client.connect(url, slot, $("password").value)) return; // Just play instead
     ui.editing = false;
-    ui.connectError = "";
+    clearFlash(); // an old error, or the last room's "Disconnected"
+    ui.lostFocus = "";
+    $("edit-connection").hidden = false;
+    $("edit-connection").focus?.();
     ui.selected = null;
     ui.hint = null;
     ui.recap = "";
   } catch (err) {
-    ui.connectError = connectError(url, err);
-    log(ui.connectError, "sys");
-    flash(ui.connectError, 8000);
+    client.connectError = connectError(url, err);
+    log(client.connectError, "sys");
+    clearFlash();
+    flash(client.connectError, 8000);
   } finally {
+    ui.connecting = false;
     $("connect-button").disabled = false;
     render();
   }
@@ -778,20 +844,31 @@ $("connect").addEventListener("submit", async (event) => {
 $("free-play").addEventListener("click", () => {
   if (!leaveGameOk()) return;
   ui.editing = false;
-  ui.connectError = "";
   ui.recap = "";
+  ui.connecting = false;
+  clearFlash();
+  ui.lostFocus = "table-1"; // the form is about to go, and this button with it
+  $("free-play").blur?.();
   client.startFreePlay();
 });
 $("new-run").addEventListener("click", () => {
-  if (window.confirm("Reset your free-play stats?")) client.startFreePlay({ fresh: true });
+  const ending = gameInProgress() ? " It also ends the game on the table." : "";
+  if (!window.confirm(`Reset your free-play stats?${ending}`)) return;
+  ui.recap = "";
+  clearFlash();
+  client.startFreePlay({ fresh: true });
 });
 $("edit-connection").addEventListener("click", () => {
   ui.editing = true;
   render();
+  $("url").focus?.();
 });
 $("cancel-edit").addEventListener("click", () => {
   ui.editing = false;
+  client.connectError = "";
+  clearFlash();
   render();
+  $("edit-connection").focus?.();
 });
 $("say").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -816,21 +893,26 @@ document.addEventListener("keydown", (event) => {
   if (modified && key !== "z") return;
   // Shift+1-4 is a discard pile; read the key's place, since Shift+1 types "!".
   const digit = /^Digit([0-9])$/.exec(event.code ?? "");
-  const buildKey = ui.buildKey;
-  ui.buildKey = false;
-  if (event.shiftKey && digit && digit[1] >= "1" && digit[1] <= "4") {
+  const { pileKey } = ui;
+  ui.pileKey = "";
+  // Where digits need Shift (French AZERTY), Shift+1 types a plain "1": that
+  // is a hand card. D then 1-4 discards on every layout.
+  if (event.shiftKey && digit && digit[1] >= "1" && digit[1] <= "4" && !/^[0-9]$/.test(key)) {
     clickDiscard(Number(digit[1]) - 1);
-  } else if (buildKey && /^[1-4]$/.test(key)) {
-    clickBuild(Number(key) - 1);
+  } else if (pileKey && /^[1-4]$/.test(key)) {
+    (pileKey === "build" ? clickBuild : clickDiscard)(Number(key) - 1);
   } else if (key === "escape") {
     ui.selected = null;
+    clearFlash();
     render();
   } else if (/^[1-9]$/.test(key)) {
     select(["hand", Number(key) - 1]);
   } else if (key === "0" || key === "-") {
     select(["hand", key === "0" ? 9 : 10]); // hands reach 11 cards with Bo Cards and Spare Wilds
-  } else if (key === "b") {
-    ui.buildKey = true;
+  } else if ((key === "b" || key === "d") && session().myTurn && !ui.busy) {
+    ui.pileKey = key === "b" ? "build" : "discard";
+    clearFlash();
+    render();
   } else if (key === "s") {
     select(["stock", 0]);
   } else if (key === "h") {
@@ -840,6 +922,8 @@ document.addEventListener("keydown", (event) => {
   } else if (key === "a") {
     act("auto");
   } else {
+    if (pileKey && key !== "shift") render(); // take the "Press 1-4" line down
+    if (key === "shift") ui.pileKey = pileKey;
     return;
   }
   event.preventDefault();

@@ -8,11 +8,11 @@ import {
   SHRINK_STEP, BO_CARD, BO_CARD_POWER_CAP, SPARE_WILD, STACKED_STOCK, STACK_STEP, STOCK_PLAYED_MILESTONES,
   MAX_STORE_SLOTS, STOCK_SHRINK, STORE_PRICES, TABLES, TABLE_COUNT, TIERS, gamesWonName, pilesName,
   stockPlayedName, storeGate, storeLocationName, tableLocationName, tableUnlock,
-} from "./data.js?v=3542268b";
-import { WILD } from "./cards.js?v=3542268b";
-import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=3542268b";
-import { FORFEITED, PLAYING, STALLED, Seat, Table } from "./engine.js?v=3542268b";
-import { Rng } from "./rng.js?v=3542268b";
+} from "./data.js?v=9e244cdd";
+import { WILD } from "./cards.js?v=9e244cdd";
+import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=9e244cdd";
+import { FORFEITED, PLAYING, Seat, Table } from "./engine.js?v=9e244cdd";
+import { Rng } from "./rng.js?v=9e244cdd";
 
 export const PAYLOAD_VERSION = 1;
 export const HUMAN = 0;
@@ -86,9 +86,27 @@ export class Stats {
   }
 }
 
+/** Added to the result of a game that ended while disconnected. */
+export const NOT_COUNTED = "Not counted: you're disconnected.";
+
+/** A table event of yours, said to you: "plays 3" is "You play 3". */
+export function youText(event) {
+  if (event.startsWith("has ")) return "You have nothing to discard and pass";
+  const [verb, ...rest] = event.split(" ");
+  return `You ${verb.endsWith("s") ? verb.slice(0, -1) : verb} ${rest.join(" ")}`.trim();
+}
+
 /** Mirrors Result.__str__ in session.py. */
 export function resultText(r) {
-  if (r.won) return `You won at Table ${r.table} in ${r.turns} turns${r.dominant ? " -- dominant!" : "."}`;
+  if (r.counted === false) {
+    const text = resultText({ ...r, counted: true })
+      .replace(" It counts as a loss.", "").replace(" It doesn't count as a loss.", "");
+    return `${text} ${NOT_COUNTED}`;
+  }
+  if (r.won) {
+    return `You won at Table ${r.table} in ${r.turns} ${r.turns === 1 ? "turn" : "turns"}`
+      + `${r.dominant ? " -- dominant!" : "."}`;
+  }
   if (r.winner) {
     return `${r.winner} won Table ${r.table}; you had ${r.stockLeft} stockpile `
       + `${r.stockLeft === 1 ? "card" : "cards"} left.`;
@@ -118,6 +136,9 @@ export class BoSession {
     this.mulliganOpen = false;
     this.autoStock = false;
     this.trapNotes = [];
+    // The discard pile a Locked Discard took this game, if it did. The others
+    // you lack are not locked, only not opened yet.
+    this.lockedPile = null;
     this.deathFrom = null; // set by forfeit(): who sent the DeathLink that ended the game
     this.gameId = 0;
   }
@@ -171,7 +192,9 @@ export class BoSession {
   canBuy(slot) {
     if (!(slot >= 1 && slot <= this.storeSlots)) return `There is no store slot ${slot}.`;
     if (this.stats.bought.has(slot)) return "Already bought.";
-    if (this.points < storeGate(slot)) return `Opens once you have received ${storeGate(slot)} AP Points.`;
+    if (this.points < storeGate(slot)) {
+      return `Opens once you have received ${storeGate(slot)} AP ${storeGate(slot) === 1 ? "Point" : "Points"}.`;
+    }
     if (this.pointsLeft < STORE_PRICES[slot - 1]) {
       return `Costs ${STORE_PRICES[slot - 1]}; you have ${this.pointsLeft} unspent.`;
     }
@@ -206,9 +229,11 @@ export class BoSession {
       notes.push(`Stacked Stockpile: +${STACK_STEP} cards on your stockpile`);
     }
     let slots = this.discardPiles;
+    this.lockedPile = null;
     if (this.pending(LOCKED_DISCARD) && slots > 1) {
       this.spendTrap(LOCKED_DISCARD);
       slots -= 1;
+      this.lockedPile = slots;
       notes.push("Locked Discard: one of your discard piles is locked this game");
     }
     let rival = 0;
@@ -254,6 +279,9 @@ export class BoSession {
 
   get gameOver() { return Boolean(this.table) && this.table.state !== PLAYING; }
 
+  /** Which of your turns this is, or was: table.turns counts every seat's. You go first. */
+  get turnNumber() { return Math.floor(this.table.turns / this.table.seats.length) + 1; }
+
   requireTurn() {
     if (!this.table || this.table.state !== PLAYING) throw new Error("No game in progress. Pick a table.");
     if (this.table.current !== HUMAN) throw new Error("It is not your turn.");
@@ -266,7 +294,9 @@ export class BoSession {
   }
 
   undo() {
-    if (!this.canUndo) throw new Error("Nothing to undo (undo never crosses a fresh draw or a discard).");
+    if (!this.canUndo) {
+      throw new Error("Nothing to undo. Undo can't go back past a stockpile play, newly drawn cards or a discard.");
+    }
     this.table = this.undoStack.pop().table;
   }
 
@@ -351,18 +381,19 @@ export class BoSession {
     }
     // The deck ran dry: there is nothing to discard ("Discard your undefined").
     if (!table.seat.hand.length) {
+      const instead = this.pending(SPARE_WILD)
+        ? "Use a Spare Wild (/wild), or Auto turn (/auto) to pass." : "Use Auto turn (/auto) to pass.";
       const legal = table.legalPlays();
       if (legal.length) {
         const [[kind, value], build] = legal[0];
         const what = kind === "stock" ? "your stockpile card" : `the top of discard pile ${value + 1}`;
         return {
-          text: `Nothing worth playing (you could still play ${what} onto build pile ${build + 1}). `
-            + "Use Auto turn (/auto) to pass.",
+          text: `Nothing worth playing (you could still play ${what} onto build pile ${build + 1}). ${instead}`,
           source: [kind, value],
           build,
         };
       }
-      return { text: "You have no cards to discard and nothing to play. Use Auto turn (/auto) to pass." };
+      return { text: `You have no cards to discard and nothing to play. ${instead}` };
     }
     const [i, p] = chooseDiscard(table, "hard");
     const card = table.seat.hand[i];
@@ -411,7 +442,8 @@ export class BoSession {
     this.table.state = FORFEITED;
     this.table.winner = null;
     this.deathFrom = deathFrom;
-    this.table.events.push({ seat: HUMAN, text: "forfeits" });
+    // A DeathLink's result says whose it was.
+    if (deathFrom === null) this.table.events.push({ seat: HUMAN, text: "forfeits" });
   }
 
   /** Bank a finished game into the stats. Idempotent. */
@@ -437,8 +469,7 @@ export class BoSession {
     if (dominant) st.tablesDominant.add(this.tableNumber);
     this.lastResult = {
       table: this.tableNumber, won, dominant, stockLeft: me.stock.length,
-      // Finished turns; a game won or given up mid-turn ended in the next one.
-      turns: table.state === STALLED ? table.turns : table.turns + 1,
+      turns: this.turnNumber,
       winner: table.winner !== null ? table.seats[table.winner].name : null,
       forfeited, deathFrom: forfeited ? this.deathFrom : null, called, lost: !won && !called,
     };

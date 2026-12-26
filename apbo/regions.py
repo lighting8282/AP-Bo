@@ -18,7 +18,7 @@ def create_and_connect_regions(world: BoWorld) -> None:
 
     menu = region("Menu")
     # The Lobby holds the cumulative milestones: they count play at any
-    # table, so they need nothing but a seat somewhere.
+    # table, so most need nothing but a seat somewhere (rules.py has the rest).
     menu.connect(region("Lobby"), "Menu to Lobby")
     menu.connect(region("Store"), "Menu to Store")
     for t in range(1, TABLE_COUNT + 1):

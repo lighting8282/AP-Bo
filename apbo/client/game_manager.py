@@ -8,8 +8,8 @@ pile it fits. Everything still runs through the typed commands, so the
 buttons and the console cannot disagree.
 
 Keyboard (when the command line is not focused): 1-9, 0 and - select hand
-cards 1-11, S the stockpile, Shift+1-4 a discard pile, B then 1-4 a build
-pile, H hint, U undo, A auto-turn, Esc clear the selection.
+cards 1-11, S the stockpile, Shift+1-4 or D then 1-4 a discard pile, B then
+1-4 a build pile, H hint, U undo, A auto-turn, Esc clear the selection.
 """
 
 from __future__ import annotations
@@ -34,18 +34,20 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.image import Image
 from kivy.uix.label import Label
 from kivy.uix.layout import Layout
+from kivy.uix.modalview import ModalView
 from kivy.uix.popup import Popup
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.widget import Widget
+from kivymd.uix.dialog import MDDialog
 
 from ..data import (
     GAME_NAME, LOCKED_DISCARD, MULLIGAN, RIVAL_WILD, SPARE_WILD, STACKED_STOCK, STOCK_SHRINK,
-    STORE_PRICES, TABLE_COUNT, TIERS,
+    STORE_PRICES, TABLE_COUNT, TIERS, store_gate,
 )
 from ..game.cards import WILD, card_filename, card_name
 from ..game.engine import BUILD_PILES, MAX_DISCARD_PILES, State
 from ..game.tables import TABLES
-from .session import HUMAN
+from .session import DROPPED, HUMAN
 
 if TYPE_CHECKING:
     from .context import BoContext
@@ -146,8 +148,8 @@ class BoView(BoxLayout):
         self.selected: tuple[str, int] | None = None
         self.hint_text = ""
         self._signature = None
-        #: B was pressed: the next 1-4 picks a build pile.
-        self._build_key = False
+        #: "build" after B, "discard" after D: the next 1-4 picks that pile.
+        self._pile_key = ""
 
         self.header = wrapped("15sp", 22)
         self.subheader = wrapped("13sp", 20)
@@ -284,10 +286,13 @@ class BoView(BoxLayout):
     def _action(self, command: str) -> None:
         self.selected = None
         self.hint_text = ""
-        self._build_key = False
-        death = " It also sends a DeathLink to everyone linked." if self.session.death_link else ""
+        self._pile_key = ""
+        off = self.manager.ctx.disconnected
+        death = (" It also sends a DeathLink to everyone linked."
+                 if self.session.death_link and not off else "")
         if command == "/forfeit":
-            self.confirm("Forfeit this game? It counts as a loss." + death, command)
+            self.confirm("Forfeit this game? " + ("It won't count: you're disconnected." if off
+                                                  else "It counts as a loss.") + death, command)
             return
         if command == "/autogame":
             self.confirm("Let the computer play the rest of this game? You can't undo it."
@@ -306,31 +311,37 @@ class BoView(BoxLayout):
         self.run(command)
 
     def _on_key(self, _window, key, _scancode, codepoint, modifiers) -> bool:
-        ti = getattr(self.manager, "textinput", None)
-        if ti is not None and ti.focus:
+        # Typing a command or a server address is not play, and an open popup
+        # has its own use for Esc.
+        for box in ("textinput", "server_connect_bar"):
+            if getattr(getattr(self.manager, box, None), "focus", False):
+                return False
+        if any(isinstance(w, (ModalView, MDDialog)) for w in Window.children):
             return False
         tab = getattr(getattr(self.manager, "screens", None), "current_tab", None)
         if tab is None or tab.content is not self:
             return False  # another tab is showing
         if key == 27:
             self.selected = None
-            self._build_key = False
+            self._pile_key = ""
+            self.manager.ctx.notices.clear()
             self.refresh(force=True)
             return True
         c = (codepoint or "").lower()
-        build_key, self._build_key = self._build_key, False
+        pile_key, self._pile_key = self._pile_key, ""
         # Shift+1-4: read the key, since the codepoint is then "!", "@" ...
         if "shift" in modifiers and ord("1") <= key <= ord("4"):
             self.click_discard(key - ord("1"))
-        elif build_key and c in ("1", "2", "3", "4"):
-            self.click_build(int(c) - 1)
+        elif pile_key and c in ("1", "2", "3", "4"):
+            (self.click_build if pile_key == "build" else self.click_discard)(int(c) - 1)
         elif c.isdigit() and c != "0":
             self.select(("hand", int(c) - 1))
         elif c in ("0", "-"):
             # Bo Cards and Spare Wilds take a hand to 11 cards.
             self.select(("hand", 9 if c == "0" else 10))
-        elif c == "b":
-            self._build_key = True
+        elif c in ("b", "d") and self.session.my_turn:
+            self._pile_key = "build" if c == "b" else "discard"
+            self.refresh(force=True)
         elif c == "s":
             self.select(("stock", 0))
         elif c == "h":
@@ -340,6 +351,8 @@ class BoView(BoxLayout):
         elif c == "a":
             self._action("/auto")
         else:
+            if pile_key:
+                self.refresh(force=True)  # take the "Press 1-4" line down
             return False
         return True
 
@@ -393,7 +406,8 @@ class BoView(BoxLayout):
         ctx = self.manager.ctx
         return (board, self.selected, self.hint_text, s.auto_stock, tuple(sorted(s.counts.items())),
                 s.stats.games_played, tuple(sorted(s.stats.bought)), s.can_undo,
-                len(ctx.feed), s.game_id, tuple(ctx.notices), ctx.session_ready)
+                len(ctx.feed), s.game_id, tuple(ctx.notices), ctx.session_ready,
+                ctx.disconnected)
 
     def refresh(self, force: bool = False) -> None:
         self.manager.ctx.report_events(quiet=True)
@@ -500,7 +514,7 @@ class BoView(BoxLayout):
         info.bind(size=lambda w, _: setattr(w, "text_size", w.size))
         if t is not None:
             info.text = (f"deck {len(t.draw_pile)}\nset aside {len(t.set_aside)}\n"
-                         f"turn {t.turns + 1}")
+                         f"turn {self.session.turn_number}")
         self.builds.add_widget(info)
 
     def _render_mine(self, t) -> None:
@@ -526,12 +540,14 @@ class BoView(BoxLayout):
             stack = me.discards[p]
             col = BoxLayout(orientation="vertical", size_hint_x=None, width=PILE_W)
             locked = p >= me.discard_slots
+            # A trap's doing, or a pile you haven't been sent yet.
+            shut = "locked" if p == self.session.locked_pile else "not open"
             under = " ".join(card_name(c) for c in stack[-5:-1])
             col.add_widget(caption(
-                "[color=aa6666]locked[/color]" if locked
+                f"[color={'aa6666' if shut == 'locked' else '999999'}]{shut}[/color]" if locked
                 else f"Discard {p + 1}" + (f" [size=10sp]{under}[/size]" if under else "")))
             if locked:
-                color = LOCKED
+                color = LOCKED if shut == "locked" else NEUTRAL  # red is for the trap
             elif self.selected == ("discard", p):
                 color = SELECTED
             elif hand_selected and t.current == HUMAN:
@@ -544,7 +560,7 @@ class BoView(BoxLayout):
             frame.add_widget(card_widget(
                 stack[-1] if stack else None,
                 on_press=None if locked else (lambda p=p: self.click_discard(p)),
-                text="locked" if locked else "empty"))
+                text=shut if locked else "empty"))
             col.add_widget(frame)
             self.mine.add_widget(col)
         self.mine.add_widget(Widget())
@@ -574,7 +590,12 @@ class BoView(BoxLayout):
         # Refusals, traps, results and unlocks used to reach only the console tab.
         notices = " ".join(self.manager.ctx.notices)
         news = f"[color=ffd479]{escape_markup(notices)}[/color]" if notices else ""
-        if self.hint_text and s.my_turn and self.selected is None:
+        # Your next click clears the notice, so this one is not a notice.
+        off = ("[color=ff8888]Disconnected: play doesn't count.[/color] "
+               if self.manager.ctx.disconnected and DROPPED not in notices else "")
+        if self._pile_key and s.my_turn:
+            prompt = f"Press 1-4 for a {self._pile_key} pile."
+        elif self.hint_text and s.my_turn and self.selected is None:
             prompt = f"[color=ffd479]Hint:[/color] {self.hint_text}"
         elif t is None:
             prompt = ("Choose a table to start." if self.manager.ctx.session_ready
@@ -590,7 +611,8 @@ class BoView(BoxLayout):
             prompt = "Opponents are playing..."
         elif self.selected is None and not t.seat.hand:
             prompt = ("[b]Your turn.[/b] Your hand is empty and the deck is dry: play what you "
-                      "can, then press Auto turn to pass.")
+                      f"can, then {'use a Spare Wild, or ' if s.pending(SPARE_WILD) else ''}"
+                      "press Auto turn to pass.")
         elif self.selected is None:
             prompt = ("[b]Your turn.[/b] Select a card to play; end the turn by "
                       "selecting a hand card and clicking a discard pile.")
@@ -607,7 +629,7 @@ class BoView(BoxLayout):
                 prompt = (f"[b]{card_name(card)}[/b] doesn't fit any build pile. "
                           + ("Click one of your discard piles to discard it and end your turn."
                              if from_hand else "Pick another card."))
-        self.news.text = news
+        self.news.text = off + news
         self.status.text = prompt
 
     def _render_tables(self, s) -> None:
@@ -618,10 +640,8 @@ class BoView(BoxLayout):
                                     + "  ".join(legend[tier] for tier in s.tiers)
                                     + ", \u00b7 = not yet)")
         for n, spec in TABLES.items():
-            marks = []
-            for tier, have in zip(TIERS, (st.tables_piled, st.tables_won, st.tables_dominant)):
-                if tier in s.tiers:
-                    marks.append(tier[0] if n in have else "\u00b7")
+            done = s.tiers_done(n)
+            marks = [tier[0] if tier in done else "\u00b7" for tier in TIERS if tier in s.tiers]
             who = f"{len(spec.opponents)} {spec.opponents[0]} \u00b7 {spec.stock}"
             b = Button(text=f"{n}  {''.join(marks)}\n[size=10sp]{who}[/size]", markup=True,
                        font_size="12sp", halign="center", background_normal="")
@@ -640,16 +660,19 @@ class BoView(BoxLayout):
         if not s.store_slots:
             self.store.height = 0
             return
-        self.store.height = 32
+        self.store.height = 40
         self.store.add_widget(Label(text=f"AP Points: {s.points_left}", size_hint_x=None,
                                     width=110, font_size="12sp"))
         for slot in range(1, s.store_slots + 1):
             bought = slot in s.stats.bought
             refusal = None if bought else s.can_buy(slot)
             price = STORE_PRICES[slot - 1]
+            shut = s.points < store_gate(slot)
             b = Button(text=f"Slot {slot}: bought" if bought else
-                       f"Slot {slot} \u00b7 {price} point{'s' if price != 1 else ''}",
-                       font_size="12sp", disabled=bought or refusal is not None)
+                       f"Slot {slot} \u00b7 {price} pt{'s' if price != 1 else ''}"
+                       + (f"\nopens at {store_gate(slot)}" if shut else ""),
+                       font_size="12sp", halign="center",
+                       disabled=bought or refusal is not None or self.manager.ctx.disconnected)
             b.bind(on_release=lambda _w, n=slot: self._action(f"/buy {n}"))
             self.store.add_widget(b)
 

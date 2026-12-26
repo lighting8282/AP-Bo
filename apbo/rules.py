@@ -3,9 +3,11 @@
 A table's unlock only seats you; what the measurements gate is *winning*
 there, so requirements live on the locations. Power is counted across all
 four power items together, "any N of them", which leaves fill free. The
-items are not worth the same: measured at the counts below, the weakest mix
-was Bo Card heavy (2 Extra Discard Piles + 4 Bo Cards won Table 10 no more
-often than no items at all), so only BO_CARD_POWER_CAP Bo Cards count.
+items are not worth the same, so the count has two limits. Only
+BO_CARD_POWER_CAP Bo Cards count (2 Extra Discard Piles + 4 Bo Cards won
+Table 10 32% of the time, against 24% with nothing). And one of STRONG_ITEMS
+has to be among them: 2 Extra Discard Piles alone passed for 2 power, and
+moved the win rate at Tables 3 and 6 by only about 5 points.
 """
 
 from __future__ import annotations
@@ -15,8 +17,8 @@ from typing import TYPE_CHECKING
 from rule_builder.rules import And, Has, HasAll, HasAny, HasFromList, Or, Rule
 
 from .data import (
-    AP_POINT, BO_CARD, BO_CARD_POWER_CAP, GAMES_WON_MILESTONES, PILES_MILESTONES, POWER_ITEMS,
-    STOCK_PLAYED_MILESTONES, TABLE_COUNT, TABLE_UNLOCK, games_won_name, piles_name,
+    AP_POINT, BO_CARD, BO_CARD_POWER_CAP, GAMES_WON_MILESTONES, HAND_SIZE, PILES_MILESTONES,
+    POWER_ITEMS, STOCK_PLAYED_MILESTONES, STOCK_SHRINK, TABLE_COUNT, TABLE_UNLOCK, games_won_name, piles_name,
     stock_played_name, store_gate, store_location_name, table_location_name,
 )
 from .options import Goal
@@ -40,11 +42,15 @@ EASY_TABLES = frozenset(t for t, p in WIN_POWER.items() if p == 0)
 #: yet sat in sphere 1 and could hold key items. Logic wants 2 power or a
 #: table you did not start with before it asks for them.
 LONG_MILESTONE_POWER = 2
+LONG_GAMES_WON = 12
 LONG_MILESTONES = (
-    [games_won_name(n) for n in GAMES_WON_MILESTONES if n >= 12]
+    [games_won_name(n) for n in GAMES_WON_MILESTONES if n >= LONG_GAMES_WON]
     + [stock_played_name(n) for n in STOCK_PLAYED_MILESTONES if n >= 150]
     + [piles_name(n) for n in PILES_MILESTONES if n >= 15]
 )
+
+#: The two power items that help most. A table that needs power needs one.
+STRONG_ITEMS = (STOCK_SHRINK, HAND_SIZE)
 
 #: The power items other than the capped Bo Card.
 _UNCAPPED = [name for name in POWER_ITEMS if name != BO_CARD]
@@ -70,9 +76,10 @@ def power(count: int) -> Rule | None:
 def tier_requirement(table: int, tier: str) -> Rule | None:
     if tier == "Pile Completed":
         return None
-    if tier == "Won":
-        return power(WIN_POWER[table])
-    return power(WIN_POWER[table] + DOMINANT_EXTRA)
+    rule = power(WIN_POWER[table] + (DOMINANT_EXTRA if tier == "Dominant" else 0))
+    if rule is not None and WIN_POWER[table]:
+        rule = And(HasAny(*STRONG_ITEMS), rule)
+    return rule
 
 
 def set_all_rules(world: BoWorld) -> None:
@@ -82,7 +89,7 @@ def set_all_rules(world: BoWorld) -> None:
             rule = tier_requirement(t, tier)
             if rule is not None:
                 world.set_rule(world.get_location(table_location_name(t, tier)), rule)
-        rule = power(WIN_POWER[t])
+        rule = tier_requirement(t, "Won")
         if rule is not None:
             world.set_rule(world.get_location(f"Table {t} Won (event)"), rule)
 
@@ -104,9 +111,9 @@ def set_all_rules(world: BoWorld) -> None:
     elif goal == Goal.option_all_tables:
         goal_rule = HasAll(*(f"Table {t} Win" for t in range(1, TABLE_COUNT + 1)))
     else:
-        # Wins at any table count, and the starting tables are easy ones, so
-        # logic has nothing to add: volume is the player's job.
-        goal_rule = None
+        # Wins at any table count, and the starting tables are easy ones. A
+        # long run asks for what the check for as many wins does.
+        goal_rule = long_rule if int(world.options.games_to_win) >= LONG_GAMES_WON else None
     if goal_rule is not None:
         world.set_rule(world.get_entrance("Menu to Victory"), goal_rule)
     world.set_completion_rule(Has("Victory"))

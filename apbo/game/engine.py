@@ -210,8 +210,10 @@ class Table:
         seat = self.seat
         if not 0 <= hand_index < len(seat.hand):
             raise RuntimeError("No such card in hand.")
+        if not 0 <= pile < MAX_DISCARD_PILES:
+            raise RuntimeError(f"There is no discard pile {pile + 1}.")
         if not self.can_discard_to(pile):
-            raise RuntimeError(f"Discard pile {pile + 1} is locked.")
+            raise RuntimeError(f"Discard pile {pile + 1} isn't open.")
         card = seat.hand.pop(hand_index)
         seat.discards[pile].append(card)
         self._log(f"discards {card_name(card)} to discard pile {pile + 1}")

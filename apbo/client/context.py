@@ -15,11 +15,13 @@ from CommonClient import ClientCommandProcessor, CommonContext, logger, server_l
 from NetUtils import ClientStatus
 from websockets.exceptions import ConnectionClosed
 
-from ..data import GAME_NAME, MULLIGAN, SPARE_WILD, STOCK_SHRINK, STORE_PRICES, TABLE_COUNT, store_gate
+from ..data import (
+    AP_POINT, GAME_NAME, MULLIGAN, SPARE_WILD, STOCK_SHRINK, STORE_PRICES, TABLE_COUNT, TIERS, store_gate,
+)
 from ..game.cards import card_name
 from ..game.engine import BUILD_PILES, State
 from ..game.tables import TABLES
-from .session import HUMAN, BoSession
+from .session import DROPPED, HUMAN, BoSession, you_text
 
 
 def parse_source(text: str):
@@ -56,10 +58,6 @@ def describe_table(session: BoSession) -> list[str]:
     return lines
 
 
-#: Said when the room drops; the browser says the same.
-DROPPED = "Disconnected. Nothing you play counts until you reconnect."
-
-
 class BoCommandProcessor(ClientCommandProcessor):
     ctx: BoContext
 
@@ -77,13 +75,9 @@ class BoCommandProcessor(ClientCommandProcessor):
         """List the tables and what you have done at each."""
         s = self.ctx.session
         for n, spec in TABLES.items():
-            if n in s.stats.tables_won:
-                mark = "won "
-            elif n in s.unlocked_tables:
-                mark = "open"
-            else:
-                mark = " -- "
-            self.output(f"  {mark}  Table {n:>2}: {spec.description}")
+            mark = "open" if n in s.unlocked_tables else " -- "
+            done = ", ".join(s.tiers_done(n))
+            self.output(f"  {mark}  Table {n:>2}: {spec.description}" + (f"  (done: {done})" if done else ""))
 
     def _cmd_play(self, table: str) -> None:
         """Sit down at a table. Usage: /play 3"""
@@ -139,7 +133,7 @@ class BoCommandProcessor(ClientCommandProcessor):
     def _cmd_undo(self) -> None:
         """Take back your last play (never across a fresh draw)."""
         if self._try(self.ctx.session.undo):
-            self.output("You take back your last play.")
+            self.ctx.notify("You take back your last play.")
             self._cmd_show()
 
     def _cmd_hint(self) -> None:
@@ -217,6 +211,9 @@ class BoCommandProcessor(ClientCommandProcessor):
         except ValueError:
             self.output("Usage: /buy <slot>")
             return
+        if self.ctx.disconnected:
+            self.ctx.notify("Reconnect to buy: nothing counts while you're disconnected.")
+            return
         if self._try(self.ctx.session.buy, n):
             self.ctx.notify(f"Bought store slot {n}.")
 
@@ -248,7 +245,9 @@ class BoContext(CommonContext):
         #: does not send it the last slot's checks or death.
         self._room_seed: str | None = None
         self._queued_for: tuple | None = None
-        # The traps and fillers spent as of the last save.
+        #: The goal was already met when you connected: old news.
+        self._goal_known = False
+        # The traps, fillers and points spent as of the last save.
         self._spent_saved: tuple | None = None
 
     def notify(self, text: str) -> None:
@@ -275,13 +274,23 @@ class BoContext(CommonContext):
         super().reset_server_state()
         self.finished_game = False
 
+    @property
+    def disconnected(self) -> bool:
+        """You were in a room, and now you are not."""
+        return self._queued_for is not None and not self.logged_in
+
     async def connection_closed(self) -> None:
         was_in_room = self.slot is not None and self.session_ready
+        # Not sent in time: a death that arrives late ends other players'
+        # games for a loss the reconnect has already forgotten.
+        self.death_link_pending = False
         await super().connection_closed()
         if was_in_room:
             self.notify(DROPPED)
 
     async def disconnect(self, *args, **kwargs) -> None:
+        if self.logged_in:  # /disconnect: connection_closed can no longer tell
+            self.notify(DROPPED)
         self.session_ready = False
         await super().disconnect(*args, **kwargs)
 
@@ -306,7 +315,9 @@ class BoContext(CommonContext):
             in_game = (self.session.table is not None
                        and self.session.table.state is State.PLAYING)
             self._queued_for = identity
+            auto_stock = self.session.auto_stock  # your choice, not the room's
             self.session = BoSession(args.get("slot_data", {}), random.Random())
+            self.session.auto_stock = auto_stock
             # The new session numbers its games from 1 again, so the old
             # cursor would match game 1 and skip its opening moves.
             self._event_game, self._event_cursor = -1, 0
@@ -343,16 +354,25 @@ class BoContext(CommonContext):
                 self.session.stats = stats
                 logger.info(f"Restored {stats.games_played} game(s), {stats.games_won} won.")
             self._spent_saved = self._spent()
+            self._goal_known = self.session.goal_met
             self.restore_state = "done"
             self.after_action()
 
     def sync_items(self, quiet: bool = False) -> None:
         names = [self.item_names.lookup_in_game(i.item, self.game) for i in self.items_received]
         before = self.session.unlocked_tables
+        counts = dict(self.session.counts)
         self.session.set_items(names)
         for t in sorted(self.session.unlocked_tables - before):
             say = logger.info if quiet else self.notify
             say(f"Table {t} unlocked: {TABLES[t].description}")
+        if quiet:
+            return
+        # Power items, traps and fillers too, as in the browser.
+        for name, n in self.session.counts.items():
+            fresh = n - counts.get(name, 0)
+            if fresh > 0 and name != AP_POINT and not name.startswith("Table "):
+                self.notify(f"Received: {name}{f' x{fresh}' if fresh > 1 else ''}.")
 
     def report_events(self, quiet: bool = False) -> None:
         """Read out what happened at the table since anyone last looked."""
@@ -367,8 +387,7 @@ class BoContext(CommonContext):
         self._event_cursor = len(table.events)
         for e in fresh:
             if e.seat == HUMAN:
-                verb, _, rest = e.text.partition(" ")
-                line = f"You {verb[:-1] if verb.endswith('s') else verb} {rest}".rstrip()
+                line = you_text(e.text)
             else:
                 who = "" if e.seat < 0 else table.seats[e.seat].name + " "
                 line = f"{who}{e.text}"
@@ -383,6 +402,7 @@ class BoContext(CommonContext):
         if s.game_over and s.last_result is None:
             self.report_events(quiet=True)
             result = s.settle()
+            result.counted = not self.disconnected
             self.notify(str(result))
             self.save_pending = True
             # A called game (nobody out) is not a loss and sends no death. Nor
@@ -414,7 +434,9 @@ class BoContext(CommonContext):
 
     def _spent(self) -> tuple:
         stats = self.session.stats
-        return dict(stats.traps_used), dict(stats.fillers_used)
+        # `bought` too: a slot whose check was already collected sends no new
+        # one, and so was never saved -- a reconnect gave the points back.
+        return dict(stats.traps_used), dict(stats.fillers_used), set(stats.bought)
 
     def on_deathlink(self, data: dict[str, Any]) -> None:
         super().on_deathlink(data)
@@ -493,7 +515,8 @@ class BoContext(CommonContext):
             await self.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
             self.finished_game = True
             self.goal_sent = True
-            self.notify("Goal complete!")
+            if not self._goal_known:
+                self.notify("Goal complete!")
 
     def make_gui(self):
         from .game_manager import BoManager

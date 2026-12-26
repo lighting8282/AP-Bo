@@ -10,6 +10,7 @@ of a game.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import json
 import pathlib
@@ -116,6 +117,7 @@ def starts(rng: random.Random) -> list[dict]:
         t = s.start(table)
         out.append({
             "items": items, "table": table, "rng": rec.log, "notes": s.trap_notes,
+            "lockedPile": s.locked_pile,
             "trapsUsed": s.stats.traps_used, "levels": s.levels,
             "seats": [{"stock": x.stock, "hand": x.hand, "slots": x.discard_slots,
                        "handSize": x.hand_size} for x in t.seats],
@@ -172,9 +174,37 @@ def results(rng: random.Random) -> list[dict]:
             t.state = engine.State.STALLED
         r = s.settle()
         out.append({"rng": rec.log, "table": table, "oppStock": opp_stock, "turns": turns,
-                    "end": end, "text": str(r), "lost": r.lost, "called": r.called,
+                    "end": end, "text": str(r),
+                    "uncounted": str(dataclasses.replace(r, counted=False)), "lost": r.lost, "called": r.called,
                     "payload": s.stats.to_payload()})
     return out
+
+
+def words() -> dict:
+    """What each client says for the same event, refusal or dry hand."""
+    events = ["plays 3 from hand onto build pile 1", "completes build pile 2",
+              "discards W to discard pile 1", "has nothing to discard and passes",
+              "forfeits", "plays the last stockpile card. Game over!"]
+    refusals, hints = [], []
+    for spare in (0, 1):
+        for stock in ([5], [1]):
+            s = session_mod.BoSession({"store_slots": 8}, random.Random(0))
+            s.set_items([data.TABLE_UNLOCK.format(1)] + [data.SPARE_WILD] * spare)
+            t = s.start(1)
+            t.seats[0].hand, t.seats[0].stock = [], stock
+            t.seats[0].discards = [[], [], [], []]
+            hints.append({"spare": spare, "stock": stock, "text": s.hint()})
+    s = session_mod.BoSession({"store_slots": 8}, random.Random(0))
+    s.set_items([data.TABLE_UNLOCK.format(1)])
+    s.start(1)
+    for name, fn in (("undo", s.undo), ("discard 3", lambda: s.discard(0, 3)),
+                     ("discard 4", lambda: s.discard(0, 4)), ("discard -1", lambda: s.discard(0, -1))):
+        try:
+            fn()
+        except RuntimeError as e:
+            refusals.append([name, str(e)])
+    return {"events": [[e, session_mod.you_text(e)] for e in events], "hints": hints,
+            "refusals": refusals, "store": [s.can_buy(n) for n in range(0, 10)]}
 
 
 def main() -> int:
@@ -190,6 +220,7 @@ def main() -> int:
         "starts": starts(rng),
         "mulligans": mulligans(),
         "results": results(rng),
+        "words": words(),
     }
     OUT.write_text(json.dumps(fixture, separators=(",", ":")), encoding="utf-8")
     print(f"{OUT.relative_to(ROOT)}: {OUT.stat().st_size / 1024:.0f} KB")

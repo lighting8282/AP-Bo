@@ -10,7 +10,7 @@ class BoWebWorld(WebWorld):
     theme = "partyTime"
     setup_en = Tutorial(
         "Multiworld Setup Guide",
-        f"A guide to setting up {GAME_NAME} for MultiWorld.",
+        "A guide to setting up AP Bo for MultiWorld.",
         "English",
         "setup_en.md",
         "setup/en",

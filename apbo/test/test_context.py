@@ -15,6 +15,7 @@ ModuleUpdate.update_ran = True
 
 from ..client.context import DROPPED, BoCommandProcessor, BoContext
 from ..client.session import BoSession
+from ..data import LOCATION_NAME_TO_ID
 from ..game.engine import State
 
 
@@ -285,6 +286,35 @@ class TestAReconnectSaysWhatItDid(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(ctx.notices), 1)
         self.assertIn("Table 5 unlocked", ctx.notices[0])
 
+    async def test_other_items_are_news_too(self) -> None:
+        ctx = self.play()
+        names = ["Table 1 Unlocked", "Bo Card", "AP Point", "Rival Wild"]
+        ctx.item_names = SimpleNamespace(lookup_in_game=lambda item, _game: names[item])
+        ctx.items_received = [SimpleNamespace(item=i) for i in (0, 1)]
+        ctx.on_package("ReceivedItems", {"index": 0})
+        self.assertEqual(ctx.notices, [])
+        ctx.items_received += [SimpleNamespace(item=i) for i in (1, 1, 2, 3)]
+        ctx.on_package("ReceivedItems", {"index": 2})
+        self.assertEqual(ctx.notices, ["Received: Bo Card x2.", "Received: Rival Wild."])
+
+    async def test_auto_stock_stays_on(self) -> None:
+        ctx = self.play()
+        ctx.session.auto_stock = True
+        connect(ctx, "A", 1)
+        self.assertTrue(ctx.session.auto_stock)
+
+    async def test_a_goal_met_before_is_sent_again_but_is_not_news(self) -> None:
+        for before in (True, False):
+            with self.subTest(met_before=before):
+                ctx = self.play()
+                ctx.session.stats.tables_won = {10} if before else set()
+                saved = ctx.session.stats.to_payload()
+                ctx.on_package("Retrieved", {"keys": {ctx.save_key: saved}})
+                ctx.session.stats.tables_won = {10}
+                await one_pass(ctx)
+                self.assertIn("StatusUpdate", [m["cmd"] for m in ctx.sent])
+                self.assertEqual("Goal complete!" in ctx.notices, not before)
+
 
 class TestOnlyPlayWhileConnectedCounts(unittest.IsolatedAsyncioTestCase):
     """The browser never sent what was earned offline; the desktop queued it
@@ -330,6 +360,38 @@ class TestOnlyPlayWhileConnectedCounts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.notices, [])
 
 
+class TestWhileDisconnected(unittest.IsolatedAsyncioTestCase):
+    def in_room(self) -> BoContext:
+        ctx = context()
+        self.assertFalse(ctx.disconnected)  # never connected is not a drop
+        connect(ctx, "A", 1, store_slots=2)
+        ctx.server = OpenServer()
+        ctx.on_package("Retrieved", {"keys": {ctx.save_key: None}})
+        ctx.session.set_items(["Table 1 Unlocked", "AP Point"])
+        self.assertFalse(ctx.disconnected)
+        return ctx
+
+    async def test_a_manual_disconnect_says_so(self) -> None:
+        ctx = self.in_room()
+        await ctx.disconnect()
+        self.assertEqual(ctx.notices, [DROPPED])
+        self.assertTrue(ctx.disconnected)
+
+    async def test_the_store_is_closed(self) -> None:
+        ctx = self.in_room()
+        ctx.server.socket.closed = True
+        BoCommandProcessor(ctx)._cmd_buy("1")
+        self.assertEqual(ctx.session.stats.bought, set())
+        self.assertIn("Reconnect to buy", ctx.notices[-1])
+
+    async def test_buying_a_slot_already_checked_is_saved(self) -> None:
+        # It sends no new check, so the purchase was forgotten on a reconnect.
+        ctx = self.in_room()
+        ctx.session.reported = set(LOCATION_NAME_TO_ID.values())
+        BoCommandProcessor(ctx)._cmd_buy("1")
+        self.assertTrue(ctx.save_pending)
+
+
 class TestDeathLinkOnlyForALoss(unittest.IsolatedAsyncioTestCase):
     def playing(self) -> BoContext:
         ctx = context()
@@ -350,6 +412,21 @@ class TestDeathLinkOnlyForALoss(unittest.IsolatedAsyncioTestCase):
         ctx.server.socket.closed = False
         await one_pass(ctx)
         self.assertNotIn("Bounce", [m["cmd"] for m in ctx.sent])
+
+    async def test_a_loss_just_before_a_drop_sends_none_later(self) -> None:
+        ctx = self.playing()
+        ctx.session.forfeit()
+        ctx.after_action()
+        self.assertTrue(ctx.death_link_pending)
+        await ctx.connection_closed()  # before the loop came round to it
+        self.assertFalse(ctx.death_link_pending)
+
+    async def test_a_loss_while_disconnected_does_not_claim_to_count(self) -> None:
+        ctx = self.playing()
+        ctx.server.socket.closed = True
+        ctx.session.forfeit()
+        ctx.after_action()
+        self.assertEqual(ctx.notices[-1], "You forfeited Table 1. Not counted: you're disconnected.")
 
     async def test_a_called_game_sends_no_death(self) -> None:
         # Nobody out is not a loss: it used to kill everyone linked.
@@ -385,4 +462,21 @@ class TestRefusalsReachTheTab(unittest.IsolatedAsyncioTestCase):
         ctx.notices.clear()
         processor._cmd_play("2")
         self.assertEqual(ctx.notices, ["Finish (or /forfeit) the current game first."])
+
+    async def test_undo_and_a_pass_read_properly_in_the_log(self) -> None:
+        ctx = context()
+        connect(ctx, "A", 1)
+        ctx.session.set_items(["Table 1 Unlocked"])
+        t = ctx.session.start(1)
+        processor = BoCommandProcessor(ctx)
+        processor.output = lambda text: None
+        t.seat.hand[:2], t.seat.stock[-1] = [1, 9], 12
+        processor._cmd_p("h1", "1")
+        processor._cmd_undo()
+        self.assertIn("You take back your last play.", ctx.feed)
+        t = ctx.session.table
+        t.seat.hand = []
+        t.pass_turn()
+        ctx.report_events(quiet=True)
+        self.assertIn("You have nothing to discard and pass", ctx.feed)
 

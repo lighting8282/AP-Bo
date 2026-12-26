@@ -3,7 +3,7 @@
 //
 // A move source is ["hand", index], ["stock", 0] or ["discard", pile].
 
-import { MAX_RANK, WILD, cardName, shuffledDeck } from "./cards.js?v=3542268b";
+import { MAX_RANK, WILD, cardName, shuffledDeck } from "./cards.js?v=9e244cdd";
 
 export const BUILD_PILES = 4;
 export const MAX_DISCARD_PILES = 4;
@@ -189,7 +189,8 @@ export class Table {
     if (this.state !== PLAYING) throw new Error("The game is over.");
     const seat = this.seat;
     if (!(handIndex >= 0 && handIndex < seat.hand.length)) throw new Error("No such card in hand.");
-    if (!this.canDiscardTo(pile)) throw new Error(`Discard pile ${pile + 1} is locked.`);
+    if (!(pile >= 0 && pile < MAX_DISCARD_PILES)) throw new Error(`There is no discard pile ${pile + 1}.`);
+    if (!this.canDiscardTo(pile)) throw new Error(`Discard pile ${pile + 1} isn't open.`);
     const [card] = seat.hand.splice(handIndex, 1);
     seat.discards[pile].push(card);
     this.log(`discards ${cardName(card)} to discard pile ${pile + 1}`);

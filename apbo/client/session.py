@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import copy
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..data import (
@@ -104,17 +104,33 @@ class Stats:
             return None
 
 
+#: Said when the room drops; the browser says the same.
+DROPPED = "Disconnected. Nothing you play counts until you reconnect."
+#: Added to the result of a game that ended while disconnected.
+NOT_COUNTED = "Not counted: you're disconnected."
+
+
+def you_text(event: str) -> str:
+    """A table event of yours, said to you: "plays 3" is "You play 3"."""
+    if event.startswith("has "):
+        return "You have nothing to discard and pass"
+    verb, _, rest = event.partition(" ")
+    return f"You {verb[:-1] if verb.endswith('s') else verb} {rest}".rstrip()
+
+
 @dataclass
 class Result:
     table: int
     won: bool
     dominant: bool
     stock_left: int
-    turns: int
+    turns: int  # yours, not every seat's
     winner: str | None
     forfeited: bool = False
     #: Who sent the DeathLink that forfeited the game, if one did.
     death_from: str | None = None
+    #: False for a game that ended while disconnected: the client sets it.
+    counted: bool = True
 
     @property
     def called(self) -> bool:
@@ -126,9 +142,15 @@ class Result:
         return not self.won and not self.called
 
     def __str__(self) -> str:
+        if not self.counted:
+            text = str(replace(self, counted=True))
+            for claim in (" It counts as a loss.", " It doesn't count as a loss."):
+                text = text.replace(claim, "")
+            return f"{text} {NOT_COUNTED}"
         if self.won:
             extra = " -- dominant!" if self.dominant else "."
-            return f"You won at Table {self.table} in {self.turns} turns{extra}"
+            turns = "turn" if self.turns == 1 else "turns"
+            return f"You won at Table {self.table} in {self.turns} {turns}{extra}"
         if self.winner:
             cards = "card" if self.stock_left == 1 else "cards"
             return (f"{self.winner} won Table {self.table}; you had {self.stock_left} "
@@ -163,6 +185,9 @@ class BoSession:
         self.mulligan_open = False
         self.auto_stock = False
         self.trap_notes: list[str] = []
+        #: The discard pile a Locked Discard took this game, if it did. The
+        #: others you lack are not locked, only not opened yet.
+        self.locked_pile: int | None = None
         #: Set by forfeit(): who sent the DeathLink that ended the game, if any.
         self._death_from: str | None = None
         #: Bumps per game so the client can tell a new log from an undone one.
@@ -224,7 +249,8 @@ class BoSession:
         if slot in self.stats.bought:
             return "Already bought."
         if self.points < store_gate(slot):
-            return f"Opens once you have received {store_gate(slot)} AP Points."
+            points = "AP Point" if store_gate(slot) == 1 else "AP Points"
+            return f"Opens once you have received {store_gate(slot)} {points}."
         if self.points_left < STORE_PRICES[slot - 1]:
             return f"Costs {STORE_PRICES[slot - 1]}; you have {self.points_left} unspent."
         return None
@@ -259,9 +285,11 @@ class BoSession:
             stock += STACK_STEP
             notes.append(f"Stacked Stockpile: +{STACK_STEP} cards on your stockpile")
         slots = self.discard_piles
+        self.locked_pile = None
         if self.pending(LOCKED_DISCARD) and slots > 1:
             self._spend_trap(LOCKED_DISCARD)
             slots -= 1
+            self.locked_pile = slots
             notes.append("Locked Discard: one of your discard piles is locked this game")
         rival = 0
         if self.pending(RIVAL_WILD):
@@ -304,6 +332,12 @@ class BoSession:
         t = self.table
         return t is not None and t.state is State.PLAYING and t.current == HUMAN
 
+    @property
+    def turn_number(self) -> int:
+        """Which of your turns this is, or was: table.turns counts every
+        seat's. You always go first."""
+        return self.table.turns // len(self.table.seats) + 1
+
     def require_turn(self) -> Table:
         if self.table is None or self.table.state is not State.PLAYING:
             raise RuntimeError("No game in progress. Start one with /play <table>.")
@@ -320,7 +354,9 @@ class BoSession:
 
     def undo(self) -> None:
         if not self.can_undo:
-            raise RuntimeError("Nothing to undo (undo never crosses a fresh draw or a discard).")
+            raise RuntimeError(
+                "Nothing to undo. Undo can't go back past a stockpile play, "
+                "newly drawn cards or a discard.")
         self.table = self._undo.pop()[0]
 
     def play(self, source, build: int) -> None:
@@ -390,14 +426,16 @@ class BoSession:
         if not table.seat.hand:
             # The deck ran dry: choose_discard has nothing to pick, and
             # indexing the empty hand raised IndexError.
+            instead = ("Use a Spare Wild (/wild), or Auto turn (/auto) to pass."
+                       if self.pending(SPARE_WILD) else "Use Auto turn (/auto) to pass.")
             legal = table.legal_plays()
             if legal:
                 (kind, value), build = legal[0]
                 what = ("your stockpile card" if kind == "stock"
                         else f"the top of discard pile {value + 1}")
                 return (f"Nothing worth playing (you could still play {what} onto build pile "
-                        f"{build + 1}). Use Auto turn (/auto) to pass.")
-            return "You have no cards to discard and nothing to play. Use Auto turn (/auto) to pass."
+                        f"{build + 1}). {instead}")
+            return f"You have no cards to discard and nothing to play. {instead}"
         i, p = ai.choose_discard(table, "hard")
         return (f"Nothing worth playing. Discard your {table.seat.hand[i] or 'W'} "
                 f"onto discard pile {p + 1}.")
@@ -442,7 +480,8 @@ class BoSession:
         self.table.state = State.FORFEITED
         self.table.winner = None
         self._death_from = death_from
-        self.table.events.append(Event(HUMAN, "forfeits"))
+        if death_from is None:  # a DeathLink's result says whose it was
+            self.table.events.append(Event(HUMAN, "forfeits"))
 
     @property
     def game_over(self) -> bool:
@@ -473,11 +512,8 @@ class BoSession:
             self.stats.tables_won.add(self.table_number)
         if dominant:
             self.stats.tables_dominant.add(self.table_number)
-        # table.turns counts finished turns; a game won or given up mid-turn
-        # ended in the next one, which the board shows as "turn N + 1".
-        turns = table.turns if table.state is State.STALLED else table.turns + 1
         self.last_result = Result(
-            self.table_number, won, dominant, len(me.stock), turns,
+            self.table_number, won, dominant, len(me.stock), self.turn_number,
             table.seats[table.winner].name if table.winner is not None else None,
             forfeited, self._death_from if forfeited else None)
         entry = {"table": self.table_number, "won": won, "dominant": dominant,
@@ -489,6 +525,12 @@ class BoSession:
         return self.last_result
 
     # -- checks ------------------------------------------------------------
+    def tiers_done(self, table: int) -> list[str]:
+        """The checks you have done at a table, of those this seed has."""
+        st = self.stats
+        have = zip(TIERS, (st.tables_piled, st.tables_won, st.tables_dominant))
+        return [tier for tier, tables in have if tier in self.tiers and table in tables]
+
     def _live(self) -> tuple[int, int]:
         """Stockpile cards and piles this game, not yet banked."""
         if self.table is None or self.last_result is not None:

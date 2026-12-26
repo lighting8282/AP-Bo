@@ -91,6 +91,16 @@ class BoWorld(World):
         return items.filler_name(self)
 
     def fill_slot_data(self) -> Mapping[str, Any]:
-        return self.options.as_dict(
-            "goal", "games_to_win", "checks_per_table", "store_slots", "death_link",
-        )
+        return {
+            **self.options.as_dict(
+                "goal", "games_to_win", "checks_per_table", "store_slots", "death_link",
+            ),
+            # For trackers: which tables were open decides when the long
+            # milestones are in logic.
+            "starting_table_numbers": self.starting_tables,
+        }
+
+    @staticmethod
+    def interpret_slot_data(slot_data: dict[str, Any]) -> dict[str, Any] | None:
+        """Universal Tracker: the slot data to build this world again from."""
+        return slot_data if slot_data.get("starting_table_numbers") else None

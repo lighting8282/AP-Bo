@@ -1,6 +1,6 @@
 // The browser client's wiring, with the room stubbed out.
 
-import { BoClient, DROPPED } from "../src/client.js";
+import { BoClient, DROPPED, answered } from "../src/client.js";
 
 let checks = 0;
 const failures = [];
@@ -49,6 +49,117 @@ globalThis.localStorage = {
   said.length = 0;
   c.dropped(); // the socket can report the same close twice
   ok(said.length === 0, "a second close repeated the warning");
+}
+
+/** A room that answers, refuses or goes quiet, in place of archipelago.js. */
+function room({ slot = 1, items = ["Table 1 Unlocked"], saved = null, refuse = null, quiet = "" } = {}) {
+  const on = {};
+  const listen = (event, fn) => { (on[event] ??= []).push(fn); };
+  const never = new Promise(() => {});
+  const r = {
+    open: true,
+    sent: [],
+    emit: (event, ...args) => (on[event] ?? []).forEach((fn) => fn(...args)),
+    socket: { on: listen, disconnect() { if (r.open) { r.open = false; r.emit("disconnected"); } } },
+    items: { on: listen, received: items.map((name) => ({ name })) },
+    messages: { on: listen },
+    deathLink: { on: listen, enableDeathLink() {}, sendDeathLink: (...a) => r.sent.push(["death", ...a]) },
+    room: { checkedLocations: [] },
+    players: { self: { team: 0, slot, name: "Ada" } },
+    storage: {
+      fetch: () => (quiet === "save" ? never : Promise.resolve(saved)),
+      prepare: () => ({ replace: (v) => ({ commit: async () => r.sent.push(["save", v]) }) }),
+    },
+    login: () => (quiet === "login" ? never : refuse ? Promise.reject(refuse)
+      : Promise.resolve({ checks_per_table: 2, death_link: 1, store_slots: 2 })),
+    check: (...ids) => r.sent.push(["check", ...ids]),
+    goal: () => r.sent.push(["goal"]),
+  };
+  return r;
+}
+const joined = (rooms) => {
+  const c = new BoClient();
+  const said = [];
+  c.onLog = (text, notice) => said.push([text, Boolean(notice)]);
+  c.makeClient = () => rooms.shift();
+  return [c, said];
+};
+const news = (said) => said.filter(([, notice]) => notice).map(([text]) => text);
+
+// -- connecting -----------------------------------------------------------------
+{
+  const [first, wrong, second] = [room(), room({ refuse: new Error("no") }), room({ slot: 2 })];
+  const [c, said] = joined([first, wrong, second]);
+  await c.connect("ws://a", "Ada");
+  ok(c.connected && news(said).length === 0, `connecting made news of old items: ${news(said)}`);
+  c.session.start(1);
+  const game = c.session;
+  await c.connect("ws://a", "Typo").then(() => ok(false, "a refusal was not reported"), () => {});
+  ok(c.connected && c.session === game && first.open, "a refused connect lost the room and the game you were in");
+  await c.connect("ws://b", "Ben");
+  ok(c.connected && c.slotName === "Ben" && !first.open, "the old room was left open");
+  ok(news(said).length === 0, `switching rooms on purpose was reported as a drop: ${news(said)}`);
+  first.emit("disconnected"); // its socket gives up at last
+  first.emit("itemsReceived");
+  ok(c.connected, "the old connection's close disconnected the new one");
+  second.emit("disconnected");
+  ok(c.disconnected && news(said).includes(DROPPED), "a real drop was missed");
+}
+for (const quiet of ["login", "save"]) {
+  const lost = room({ quiet });
+  const [c] = joined([lost]);
+  const attempt = c.connect("ws://a", "Ada").then(() => "joined", (err) => err.message);
+  await new Promise((r) => setTimeout(r, 5));
+  lost.socket.disconnect();
+  const said = await Promise.race([attempt, new Promise((r) => setTimeout(() => r("still waiting"), 200))]);
+  ok(said.includes("closed the connection"), `a drop during ${quiet} left Connect waiting: ${said}`);
+  ok(!c.connected && c.restoreState !== "done", `a drop during ${quiet} could save over the real stats`);
+}
+{
+  const silent = room({ quiet: "login" });
+  const said = await answered(silent, silent.login(), 20).catch((err) => err.message);
+  ok(said.includes("didn't answer"), "a room that never answers was waited on for good");
+}
+{
+  const late = room();
+  const [c] = joined([late]);
+  const attempt = c.connect("ws://a", "Ada");
+  c.startFreePlay();
+  ok(await attempt === null && c.offline && !late.open, "a room that answered late took over from Just play");
+}
+
+// -- what is said, and what counts -------------------------------------------------
+{
+  const r = room({ items: ["Table 1 Unlocked", "AP Point"] });
+  const [c, said] = joined([r]);
+  await c.connect("ws://a", "Ada");
+  c.session.start(1);
+  c.session.forfeit();
+  c.afterAction();
+  const death = r.sent.find(([what]) => what === "death");
+  ok(death?.[2] === "Ada lost at AP Bo.", `the DeathLink does not say who: ${death}`);
+  r.socket.disconnect();
+  c.session.start(1);
+  c.session.forfeit();
+  c.afterAction();
+  ok(said.some(([t]) => t === "You forfeited Table 1. Not counted: you're disconnected."),
+    "a loss while disconnected claimed to count");
+  ok(r.sent.filter(([what]) => what === "death").length === 1, "a loss while disconnected sent a death");
+  let refused = "";
+  try { c.buy(1); } catch (err) { refused = err.message; }
+  ok(refused.startsWith("Reconnect to buy") && !c.session.stats.bought.size, "the store sold a slot while disconnected");
+}
+for (const before of [true, false]) {
+  const { Stats } = await import("../src/session.js");
+  const stats = new Stats();
+  if (before) stats.tablesWon.add(10);
+  const r = room({ saved: stats.toPayload() });
+  const [c, said] = joined([r]);
+  await c.connect("ws://a", "Ada");
+  c.session.stats.tablesWon.add(10);
+  c.afterAction();
+  ok(r.sent.some(([what]) => what === "goal"), "the goal was not sent");
+  ok(news(said).includes("Goal complete!") === !before, `goal met before: ${before}, news: ${news(said)}`);
 }
 
 for (const f of failures) console.log(`FAIL ${f}`);

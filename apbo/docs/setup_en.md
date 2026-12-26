@@ -1,4 +1,4 @@
-# AP_Bo Setup
+# AP Bo Setup
 
 1. Put `apbo.apworld` in your Archipelago `custom_worlds` folder.
 2. Generate a template from the Launcher ("Generate Template Options") and edit `AP_Bo.yaml`.
@@ -10,5 +10,5 @@ Commands also work in the console: `/tables`, `/play <n>`, `/show`, `/p <src> <b
 `/discard <hand> <pile>`, `/hint`, `/undo`, `/auto`, `/autogame`, `/autostock`,
 `/mulligan`, `/wild`, `/forfeit`, `/status`, `/store`, `/buy <n>`.
 
-For `/p`, the source is `h1`-`h11` for a hand card, `s` for your stockpile, or `d1`-`d4` for a
+For `/p`, the source is `h1`, `h2` and so on for a hand card, `s` for your stockpile, or `d1`-`d4` for a
 discard pile. Example: `/p h2 3` plays your second hand card onto build pile 3.

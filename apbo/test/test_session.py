@@ -195,6 +195,30 @@ class TestSession(unittest.TestCase):
         self.assertEqual(s.hint(), "Nothing worth playing (you could still play the top of discard "
                                    "pile 1 onto build pile 1). Use Auto turn (/auto) to pass.")
 
+    def test_a_dry_hint_names_the_spare_wild(self) -> None:
+        s = session()
+        s.set_items(["Table 1 Unlocked", "Spare Wild"])
+        t = s.start(1)
+        t.seat.hand, t.seat.stock = [], [9]
+        self.assertIn("Use a Spare Wild (/wild)", s.hint())
+
+    def test_turns_are_yours_not_every_seats(self) -> None:
+        s = session()
+        s.set_items(["Table 4 Unlocked"])
+        t = s.start(4)  # four seats
+        for turns, yours in ((0, 1), (3, 1), (4, 2), (9, 3)):
+            t.turns = turns
+            self.assertEqual(s.turn_number, yours)
+
+    def test_only_a_trap_locks_a_pile(self) -> None:
+        s = session()
+        s.set_items(["Table 1 Unlocked"])
+        self.assertEqual((s.start(1).seat.discard_slots, s.locked_pile), (2, None))
+        s.forfeit()
+        s.settle()
+        s.set_items(["Table 1 Unlocked", "Locked Discard"])
+        self.assertEqual((s.start(1).seat.discard_slots, s.locked_pile), (1, 1))
+
     def test_power_counts_two_bo_cards_at_most(self) -> None:
         s = session()
         s.set_items(["Bo Card"] * 4 + ["Extra Discard Pile"] * 2)

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from BaseClasses import Item, ItemClassification
+from BaseClasses import Item, ItemClassification, LocationProgressType
 
 from .data import (
     AP_POINT, FILLERS, GAME_NAME, ITEM_NAME_TO_ID, POWER_ITEMS, TABLE_COUNT, TABLE_UNLOCK, TRAPS,
+    games_won_name, stock_played_name,
 )
 
 if TYPE_CHECKING:
@@ -47,7 +48,31 @@ def power_counts(world: BoWorld) -> dict[str, int]:
     }
 
 
+#: The checks that take the longest: 16 wins is 16 more games than some goals
+#: need. With enough filler in the pool, nothing required is put on them.
+FARMING_CHECKS = (games_won_name(16), games_won_name(20), stock_played_name(200))
+#: Filler to keep free beyond what those checks take, so fill has room.
+FILLER_TO_SPARE = 3
+
+
+def keep_farming_checks_free(world: BoWorld, filler: int) -> None:
+    """Exclude FARMING_CHECKS from holding required or useful items, if the
+    pool has the filler for it. Priority locations are left as asked."""
+    excluded = {loc.name for loc in world.get_locations()
+                if loc.name in world.options.exclude_locations.value}
+    names = [n for n in FARMING_CHECKS
+             if n not in world.options.priority_locations.value and n not in excluded]
+    if filler < len(names) + len(excluded) + FILLER_TO_SPARE:
+        return
+    for name in names:
+        world.get_location(name).progress_type = LocationProgressType.EXCLUDED
+
+
 def choose_starting_tables(world: BoWorld) -> list[int]:
+    # Universal Tracker builds this world again from its slot data.
+    known = getattr(world.multiworld, "re_gen_passthrough", {}).get(GAME_NAME)
+    if known:
+        return list(known["starting_table_numbers"])
     from .rules import EASY_TABLES
     easy = sorted(EASY_TABLES)
     world.random.shuffle(easy)
@@ -72,5 +97,6 @@ def create_all_items(world: BoWorld) -> None:
         from Options import OptionError
         raise OptionError(f"{GAME_NAME}: {len(pool)} required items but only "
                           f"{capacity} locations. Raise checks_per_table or lower store_slots.")
+    keep_farming_checks_free(world, capacity - len(pool))
     pool += [world.create_filler() for _ in range(capacity - len(pool))]
     world.multiworld.itempool += pool

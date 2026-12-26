@@ -23,9 +23,9 @@ STOCK_SHRINK = "Stockpile Shrink"
 
 #: The four items that make a table winnable. Logic counts them together,
 #: as "any N of these", which gives fill far more freedom than naming one.
-#: They are not worth the same (Stockpile Shrink helps most), and Bo Cards
-#: are capped in the count (BO_CARD_POWER_CAP) so the weakest mix logic can
-#: accept still wins well above no items.
+#: They are not worth the same (Stockpile Shrink helps most), so rules.py
+#: caps the Bo Cards in the count (BO_CARD_POWER_CAP) and asks for one of the
+#: two strongest: the weakest mix it accepts still wins well above no items.
 POWER_ITEMS = [DISCARD_PILE, HAND_SIZE, BO_CARD, STOCK_SHRINK]
 
 STACKED_STOCK = "Stacked Stockpile"
@@ -55,8 +55,8 @@ STACK_STEP = 3
 POWER_CAPS = {DISCARD_PILE: 2, HAND_SIZE: 2, BO_CARD: 4, STOCK_SHRINK: 3}
 #: Logic counts at most this many Bo Cards toward power. A wild you keep
 #: takes a hand slot on later refills, and the hard AI (which plays your seat
-#: for Auto and Hint) holds wilds back, so past two they stop helping: 2
-#: Extra Discard Piles + 4 Bo Cards won Table 10 no more often than no items.
+#: for Auto and Hint) holds wilds back, so past two they add little: the third
+#: and fourth together are worth 2 to 5 points of win rate.
 BO_CARD_POWER_CAP = 2
 
 ITEM_NAME_TO_ID = {
@@ -79,8 +79,8 @@ ITEM_NAME_TO_ID = {
 #:   Dominant        win while every opponent still holds a third of their stockpile
 TIERS = ["Pile Completed", "Won", "Dominant"]
 
-#: Cumulative checks across every table. They gate on nothing, which is what
-#: gives a seed a workable opening.
+#: Cumulative checks across every table. Most need nothing, which is what
+#: gives a seed a workable opening; rules.LONG_MILESTONES lists the rest.
 GAMES_WON_MILESTONES = [1, 2, 3, 5, 8, 12, 16, 20]
 STOCK_PLAYED_MILESTONES = [10, 25, 50, 100, 150, 200]
 PILES_MILESTONES = [1, 3, 6, 10, 15, 25]

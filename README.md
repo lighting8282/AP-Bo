@@ -18,8 +18,8 @@ The deck has 162 cards: 12 each of 1-12, plus 18 wild Bo cards.
   each turn and again whenever you play it empty; and discard piles you can play from the top of.
 - **Turns:** a turn ends when you discard a hand card onto one of your discard piles.
 - **Winning:** the first player to play their last stockpile card wins.
-- **Called games:** if the deck and the set-aside piles run out and nobody can play, the game
-  is called with nobody out. A called game is not a loss.
+- **Called games:** if the deck, the set-aside piles and every hand run out, and nobody can play or
+  everyone passes in a row, the game is called with nobody out. A called game is not a loss.
 
 ## How to play it
 
@@ -49,17 +49,18 @@ Each table is unlocked by its own item.
 
 - **Opponent levels:**
   - **Easy** players play the numbers that fit (never a wild from their hand) and discard at random.
-  - **Normal** players look a few moves ahead for a way to play their stockpile card.
-  - **Hard** players look further ahead, save wilds, stack their discards in order, and
-    avoid setting up the next player.
+  - **Normal** players look a few moves ahead for a way to play their stockpile card, save wilds
+    and stack their discards in order.
+  - **Hard** players do the same, but look further ahead and avoid setting up the next player.
 - **Starting tables:** you start with 1-3 of the easy tables (1, 2 and 4) unlocked,
   depending on `starting_tables`. Which ones is random.
 - **Power** is how many power items you hold in total, of any kind, except that only 2 Bo Cards
-  count. Logic only asks for a count, not specific items. The Dominant check at a table needs
-  2 more power than winning there.
+  count. At the tables that need power, at least one of the items must be a Stockpile Shrink or a
+  Hand Size Upgrade; the rest can be any mix. The Dominant check at a table needs 2 more power than
+  winning there.
 - **Where the numbers come from:** win rates measured by simulation, with the computer
   playing your seat. With no items, Table 9 is about 24% and Table 10 about 23%; with every
-  power item at its cap, Table 9 is about 83% and Table 10 about 76%.
+  power item at its cap, Table 9 is about 80% and Table 10 about 78%.
 
 ## Items
 
@@ -77,7 +78,8 @@ Extra Discard Pile, Hand Size Upgrade, Bo Card and Stockpile Shrink are the powe
 | AP Point | as many as the store needs | Spent in the store |
 
 If the power-item options are set too low for logic to be beatable, generation raises them
-automatically: to at least 8 power in total with `checks_per_table: 3`, otherwise at least 6.
+automatically: to at least 8 power in total with `checks_per_table: 3`, otherwise at least 6. Only
+2 Bo Cards count toward those totals.
 
 ### Filler (single-use, kept until you use them)
 
@@ -98,18 +100,19 @@ only your next game, then it is used up.
 
 ### Per table
 
-Ten tables. `checks_per_table` sets how many of these each table has, in this order:
+There are 10 tables. `checks_per_table` sets how many of these each table has, in this order:
 
-1. **Table N - Pile Completed:** play a 12 that finishes a build pile at that table. This
-   counts mid-game, even if you lose.
+1. **Table N - Pile Completed:** finish a build pile at that table, by playing its 12 or a wild in
+   its place. This counts mid-game, even if you lose.
 2. **Table N - Won:** win at that table.
 3. **Table N - Dominant:** win while every opponent still holds at least a third of their stockpile.
 
 ### Milestones
 
-Twenty checks, counted across all tables. In logic, the higher ones (Games Won 12+, Stockpile
+There are 20 of these checks, counted across all tables. In logic, the higher ones (Games Won 12+, Stockpile
 Cards Played 150+ and Build Piles Completed 15+) need 2 power or a table you didn't start with;
-the rest need nothing.
+the rest need nothing. Games Won 16 and 20 and Stockpile Cards Played 200 take the longest, so they
+hold only filler and traps whenever the item pool has enough of those to spare.
 
 - **Games Won:** 1, 2, 3, 5, 8, 12, 16, 20
 - **Stockpile Cards Played:** 10, 25, 50, 100, 150, 200
@@ -136,7 +139,7 @@ milestones, not only when a game ends.
 ## Goals (`goal`)
 
 - **table_ten** (default): win at Table 10.
-- **all_tables:** win at all ten tables.
+- **all_tables:** win at all 10 tables.
 - **games_won:** win `games_to_win` games (3-20, default 10) at any tables.
 
 ## Options
@@ -180,7 +183,7 @@ Both the desktop client and the web client have these.
   Tapping the selected card again sends it to the first pile it fits.
 - **Discard to end your turn:** select a hand card, then tap one of your discard piles.
 - **Hint:** says the suggested move. The web client also highlights it.
-- **Undo:** works within your turn, but not past newly drawn cards or a discard.
+- **Undo:** works within your turn, but not past a stockpile play, newly drawn cards or a discard.
 - **Auto turn / Auto game:** the computer plays your turn, or the rest of the game.
 - **Auto-stock:** plays a stockpile number card automatically whenever it fits. Wilds on your
   stockpile still wait for you.
@@ -195,14 +198,14 @@ Both the desktop client and the web client have these.
 
 ### Keyboard
 
-1-9, 0 and - select hand cards 1-11, S the stockpile, Shift+1-4 your discard piles, B then 1-4 a
-build pile, H hint, U or Ctrl+Z undo, A auto turn, Esc deselect.
+1-9, 0 and - select hand cards 1-11, S the stockpile, Shift+1-4 (or D then 1-4) your discard piles,
+B then 1-4 a build pile, H hint, U or Ctrl+Z undo, A auto turn, Esc deselect.
 
 ## FAQ
 
-**Is this Skip-Bo?**
-It uses the same rules, with an Archipelago layer on top: tables, items and checks. It's an
-unofficial fan project (see the note at the end).
+**Is this a known card game?**
+Yes. It uses the rules of a well-known stockpile card game, named in the note at the end, with an
+Archipelago layer on top: tables, items and checks. It's an unofficial fan project.
 
 **Do I need an Archipelago room to play?**
 No. In the web client, *Just play* opens every table with four discard piles and no server.
@@ -220,7 +223,8 @@ Yes. Your stats are saved on the Archipelago server, so both clients pick up whe
 left off on the same slot.
 
 **My game ended with nobody winning. Did I lose?**
-No. When the deck and the set-aside piles run out and nobody can play, the game is called.
+No. When there is nothing left to draw and nobody can play, or everyone passes in a row, the game is
+called.
 A called game is not a loss, sends no DeathLink and doesn't count as a game played.
 
 **Does leaving a game count as a loss?**
@@ -229,16 +233,17 @@ the web client; the desktop client makes you finish or forfeit first. Reloading 
 the client, or switching to another room or *Just play* drops the game without counting it.
 
 **Do I have to win to get the Pile Completed check?**
-No. It's sent the moment you finish a build pile with a 12, even if you lose that game.
+No. It's sent the moment you finish a build pile, even if you lose that game.
 
 **A table is in logic but I keep losing. Is something wrong?**
 No. In logic means the table can be won with the power you have, not that every game is won.
-Tables 9 and 10 are hard even with every power item. Each try is a fresh deal, so keep
-playing.
+Tables 9 and 10 are the hardest: even with every power item, expect to lose about one game in five.
+Each try is a fresh deal, so keep playing.
 
 **Which items make me stronger?**
 The four power items: Extra Discard Pile, Hand Size Upgrade, Bo Card and Stockpile Shrink.
-Only 2 Bo Cards count toward power in logic, but every one you get still helps in play.
+Stockpile Shrink helps most. Only 2 Bo Cards count toward power in logic; the third and fourth still
+help in play, but add much less.
 
 **When can I use a Mulligan or a Spare Wild?**
 A Mulligan works only before your first move of a game. A Spare Wild works any time on your
@@ -249,12 +254,12 @@ One game. A trap applies to your next game, then it's used up.
 
 **Why can't I buy a store slot?**
 Each slot opens once you have *received* enough AP Points in total; spending points doesn't
-close it again. Slot 5, for example, opens at 6 points received. The store shows each slot's
-price and when it opens.
+close it again. Slot 5, for example, opens at 6 points received. Each slot's button shows its price
+and, until then, when it opens.
 
 **Can I play while disconnected?**
 You can, but only play while connected counts. If the room drops, both clients tell you, and you
-can play on, but nothing sends checks or a DeathLink. Reconnecting drops the game on the table and
+can play on, but nothing sends checks or a DeathLink, and the store is closed. Reconnecting drops the game on the table and
 reloads your saved stats from the room; items you used while disconnected come back. The desktop
 client reconnects by itself, so there a short drop ends your game (it says so).
 

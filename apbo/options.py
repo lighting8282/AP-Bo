@@ -52,7 +52,8 @@ class ChecksPerTable(Range):
 
 
 class DiscardPileItems(Range):
-    """You start with 2 discard piles; each item opens another (max 4)."""
+    """You start with 2 discard piles; each item opens another (max 4). The
+    generator may raise this if logic needs more power."""
     display_name = "Extra Discard Pile Items"
     range_start = 0
     range_end = 2
@@ -60,7 +61,8 @@ class DiscardPileItems(Range):
 
 
 class HandSizeItems(Range):
-    """Each item adds 1 card to your hand (base 5)."""
+    """Each item adds 1 card to your hand (base 5). The generator may raise
+    this if logic needs more power."""
     display_name = "Hand Size Upgrade Items"
     range_start = 0
     range_end = 2
@@ -70,7 +72,8 @@ class HandSizeItems(Range):
 class BoCardItems(Range):
     """Each item deals you a wild Bo card at the start of every game, on top
     of your hand size. Later refills only fill up to your hand size, so a wild
-    you keep takes a hand slot. Logic counts at most 2 of these toward power."""
+    you keep takes a hand slot. Logic counts at most 2 of these toward power.
+    The generator may raise this if logic needs more power."""
     display_name = "Bo Card Items"
     range_start = 0
     range_end = 4
@@ -79,7 +82,8 @@ class BoCardItems(Range):
 
 class StockShrinkItems(Range):
     """Each item takes 2 cards off your stockpile (never below 5).
-    Opponents' stockpiles are unaffected."""
+    Opponents' stockpiles are unaffected. The generator may raise this if logic
+    needs more power."""
     display_name = "Stockpile Shrink Items"
     range_start = 0
     range_end = 3
