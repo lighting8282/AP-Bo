@@ -162,8 +162,8 @@ Presets:
 
 ## DeathLink
 
-A death is a lost game: an opponent wins, or you forfeit (leaving a game for another table
-forfeits it). A game called with nobody out is not a loss and sends no death. Neither does a
+A death is a lost game: an opponent wins, or you forfeit (in the web client, picking another
+table mid-game forfeits). A game called with nobody out is not a loss and sends no death. Neither does a
 game lost while disconnected from the room: only play while connected counts.
 
 When someone else dies, your current game is forfeited; if you are between games, nothing
@@ -224,9 +224,9 @@ No. When the deck and the set-aside piles run out and nobody can play, the game 
 A called game is not a loss, sends no DeathLink and doesn't count as a game played.
 
 **Does leaving a game count as a loss?**
-Yes. Forfeiting, or starting another table in the middle of a game, counts as a loss and
-sends a DeathLink if it's on. The web client asks before you leave a game; the desktop
-client asks before Forfeit.
+Forfeiting does, and it sends a DeathLink if it's on. So does picking another table mid-game in
+the web client; the desktop client makes you finish or forfeit first. Reloading the page, closing
+the client, or switching to another room or *Just play* drops the game without counting it.
 
 **Do I have to win to get the Pile Completed check?**
 No. It's sent the moment you finish a build pile with a 12, even if you lose that game.
@@ -253,10 +253,10 @@ close it again. Slot 5, for example, opens at 6 points received. The store shows
 price and when it opens.
 
 **Can I play while disconnected?**
-You can, but only play while connected counts. If the room drops, both clients tell you, and
-the game in progress keeps going. Nothing you do until you reconnect sends checks or a DeathLink,
-and reconnecting reloads your saved stats from the room, so those games and any items you used
-in them don't carry over.
+You can, but only play while connected counts. If the room drops, both clients tell you, and you
+can play on, but nothing sends checks or a DeathLink. Reconnecting drops the game on the table and
+reloads your saved stats from the room; items you used while disconnected come back. The desktop
+client reconnects by itself, so there a short drop ends your game (it says so).
 
 ---
 

@@ -13,6 +13,7 @@ from typing import Any
 
 from CommonClient import ClientCommandProcessor, CommonContext, logger, server_loop
 from NetUtils import ClientStatus
+from websockets.exceptions import ConnectionClosed
 
 from ..data import GAME_NAME, MULLIGAN, SPARE_WILD, STOCK_SHRINK, STORE_PRICES, TABLE_COUNT, store_gate
 from ..game.cards import card_name
@@ -301,6 +302,9 @@ class BoContext(CommonContext):
                 self.pending_locations.clear()
                 self.death_link_pending = False
                 self.save_pending = False
+            again = identity == self._queued_for
+            in_game = (self.session.table is not None
+                       and self.session.table.state is State.PLAYING)
             self._queued_for = identity
             self.session = BoSession(args.get("slot_data", {}), random.Random())
             # The new session numbers its games from 1 again, so the old
@@ -315,9 +319,19 @@ class BoContext(CommonContext):
             self.tags_pending = True
             self.session_ready = True
             self.sync_items()
+            # CommonClient reconnects by itself, so without this the game on
+            # the table vanished a few seconds after a short drop, under a
+            # line that still said you were disconnected.
+            self.notices.clear()
+            news = ["Reconnected."] if again else []
+            if in_game:
+                news.append("The game you were playing was dropped.")
+            if news:
+                self.notify(" ".join(news))
             logger.info("Connected. /tables to see where you can sit, /play <n> to start.")
         elif cmd == "ReceivedItems":
-            self.sync_items()
+            # Index 0 is the whole list again, sent on every connect: not news.
+            self.sync_items(quiet=args.get("index") == 0)
         elif cmd == "Retrieved":
             from .session import Stats
             keys = args.get("keys", {})
@@ -332,12 +346,13 @@ class BoContext(CommonContext):
             self.restore_state = "done"
             self.after_action()
 
-    def sync_items(self) -> None:
+    def sync_items(self, quiet: bool = False) -> None:
         names = [self.item_names.lookup_in_game(i.item, self.game) for i in self.items_received]
         before = self.session.unlocked_tables
         self.session.set_items(names)
         for t in sorted(self.session.unlocked_tables - before):
-            self.notify(f"Table {t} unlocked: {TABLES[t].description}")
+            say = logger.info if quiet else self.notify
+            say(f"Table {t} unlocked: {TABLES[t].description}")
 
     def report_events(self, quiet: bool = False) -> None:
         """Read out what happened at the table since anyone last looked."""
@@ -424,36 +439,61 @@ class BoContext(CommonContext):
                     and self.slot is not None and self.session_ready)
 
     async def bo_loop(self) -> None:
+        """Send what is queued, ten times a second, for as long as the client
+        runs. Nothing may end it early: it is started once, so an error here
+        left a client that reconnected, said so, and never sent again."""
+        last_error = ""
         while not self.exit_event.is_set():
-            connected = self.logged_in
-            if connected and self.tags_pending:
-                self.tags_pending = False
-                await self.update_death_link(self.session.death_link)
-            if connected and self.death_link_pending:
-                self.death_link_pending = False
-                await self.send_death(f"{self.player_names.get(self.slot, 'A player')} lost at AP Bo.")
-            if connected and self.restore_state == "needed":
-                self.restore_state = "requested"
-                await self.send_msgs([{"cmd": "Get", "keys": [self.save_key]}])
-            if connected and self.save_pending and self.restore_state == "done":
-                self.save_pending = False
+            try:
+                await self._send_pending()
+                last_error = ""
+            except ConnectionClosed:
+                pass  # the line died mid-send; Connected starts over
+            except Exception as e:
+                if repr(e) != last_error:  # once, not ten times a second
+                    last_error = repr(e)
+                    logger.exception("AP Bo could not send to the room; trying again.")
+            await asyncio.sleep(0.1)
+
+    async def _send_pending(self) -> None:
+        """One pass of bo_loop. A save or a check leaves its queue for good
+        only once its send returns; a death that fails is not tried again."""
+        connected = self.logged_in
+        if connected and self.tags_pending:
+            self.tags_pending = False
+            await self.update_death_link(self.session.death_link)
+        if connected and self.death_link_pending:
+            self.death_link_pending = False
+            await self.send_death(f"{self.player_names.get(self.slot, 'A player')} lost at AP Bo.")
+        if connected and self.restore_state == "needed":
+            self.restore_state = "requested"
+            await self.send_msgs([{"cmd": "Get", "keys": [self.save_key]}])
+        if connected and self.save_pending and self.restore_state == "done":
+            self.save_pending = False
+            try:
                 await self.send_msgs([{
                     "cmd": "Set", "key": self.save_key, "default": {}, "want_reply": False,
                     "operations": [{"operation": "replace",
                                     "value": self.session.stats.to_payload()}],
                 }])
-            # Asked again: the socket can close during the sends above, and
-            # send_msgs then drops the checks without a word -- after they
-            # had already left the queue.
-            if self.logged_in and self.pending_locations:
-                queued, self.pending_locations = self.pending_locations, []
+            except Exception:
+                self.save_pending = True
+                raise
+        # Asked again: the socket can close during the sends above, and
+        # send_msgs then drops the checks without a word -- after they
+        # had already left the queue.
+        if self.logged_in and self.pending_locations:
+            queued, self.pending_locations = self.pending_locations, []
+            try:
                 await self.check_locations(queued)
-            if connected and self.session.goal_met and not self.goal_sent:
-                await self.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
-                self.finished_game = True
-                self.goal_sent = True
-                self.notify("Goal complete!")
-            await asyncio.sleep(0.1)
+            except Exception:
+                self.pending_locations = queued + self.pending_locations
+                raise
+        if connected and self.session.goal_met and not self.goal_sent:
+            await self.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
+            self.finished_game = True
+            self.goal_sent = True
+            self.notify("Goal complete!")
 
     def make_gui(self):
         from .game_manager import BoManager

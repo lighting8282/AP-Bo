@@ -4,6 +4,9 @@ one connection to the next."""
 import asyncio
 import random
 import unittest
+from types import SimpleNamespace
+
+from websockets.exceptions import ConnectionClosedError
 
 # CommonClient runs ModuleUpdate at import time; see Archipelago's test/__init__.
 import ModuleUpdate
@@ -179,6 +182,108 @@ class TestNothingCarriesToTheNextSlot(unittest.IsolatedAsyncioTestCase):
         ctx.pending_locations = [12345]
         connect(ctx, "A", 1)
         self.assertEqual(ctx.pending_locations, [12345])
+
+
+class TestADropMidSend(unittest.IsolatedAsyncioTestCase):
+    """websockets raises when the line dies under a send. That ended the send
+    loop for good: the client reconnected, said so, and never sent again."""
+
+    async def test_the_loop_carries_on_after_the_reconnect(self) -> None:
+        ctx = context()
+        connect(ctx, "A", 1)
+        ctx.server = OpenServer()
+        sent = ctx.send_msgs
+
+        async def line_dies(_msgs):
+            ctx.server.socket.closed = True
+            raise ConnectionClosedError(None, None)
+
+        ctx.send_msgs = line_dies
+        loop = asyncio.create_task(ctx.bo_loop())
+        await asyncio.sleep(0.15)
+        self.assertFalse(loop.done())
+        ctx.send_msgs = sent
+        connect(ctx, "A", 1)
+        ctx.server = OpenServer()
+        await asyncio.sleep(0.25)
+        ctx.exit_event.set()
+        await loop
+        self.assertIn("Get", [m["cmd"] for m in ctx.sent])
+
+    async def test_a_save_and_a_check_that_failed_are_sent_later(self) -> None:
+        for broken in ("send_msgs", "check_locations"):
+            with self.subTest(broken):
+                ctx = context()
+                connect(ctx, "A", 1)
+                ctx.server = OpenServer()
+                ctx.on_package("Retrieved", {"keys": {ctx.save_key: None}})
+                ctx.tags_pending = False
+                ctx.save_pending = True
+                ctx.pending_locations = [12345]
+                works = getattr(ctx, broken)
+
+                async def line_dies(_arg):
+                    raise ConnectionClosedError(None, None)
+
+                setattr(ctx, broken, line_dies)
+                await one_pass(ctx)
+                self.assertEqual(ctx.pending_locations, [12345])
+                self.assertEqual(ctx.save_pending, broken == "send_msgs")
+                setattr(ctx, broken, works)
+                await one_pass(ctx)
+                self.assertEqual([m["cmd"] for m in ctx.sent], ["Set", "LocationChecks"])
+
+    async def test_a_death_that_failed_is_not_sent_late(self) -> None:
+        ctx = context()
+        connect(ctx, "A", 1, death_link=1)
+        ctx.server = OpenServer()
+        ctx.tags_pending = False
+        ctx.death_link_pending = True
+
+        async def line_dies(_text):
+            raise ConnectionClosedError(None, None)
+
+        ctx.send_death = line_dies
+        await one_pass(ctx)
+        self.assertFalse(ctx.death_link_pending)
+
+
+class TestAReconnectSaysWhatItDid(unittest.IsolatedAsyncioTestCase):
+    def play(self) -> BoContext:
+        ctx = context()
+        connect(ctx, "A", 1)
+        ctx.server = OpenServer()
+        ctx.session.set_items(["Table 1 Unlocked"])
+        return ctx
+
+    async def test_a_dropped_game_is_named_and_the_old_warning_goes(self) -> None:
+        ctx = self.play()
+        ctx.session.start(1)
+        await ctx.connection_closed()
+        self.assertEqual(ctx.notices, [DROPPED])
+        connect(ctx, "A", 1)
+        self.assertEqual(ctx.notices, ["Reconnected. The game you were playing was dropped."])
+
+    async def test_no_game_was_dropped_between_games(self) -> None:
+        ctx = self.play()
+        await ctx.connection_closed()
+        connect(ctx, "A", 1)
+        self.assertEqual(ctx.notices, ["Reconnected."])
+
+    async def test_a_first_connect_says_nothing(self) -> None:
+        self.assertEqual(self.play().notices, [])
+
+    async def test_the_items_sent_again_do_not_push_it_out(self) -> None:
+        ctx = self.play()
+        names = [f"Table {n} Unlocked" for n in range(1, 6)]
+        ctx.item_names = SimpleNamespace(lookup_in_game=lambda item, _game: names[item])
+        ctx.items_received = [SimpleNamespace(item=i) for i in range(4)]
+        ctx.on_package("ReceivedItems", {"index": 0})
+        self.assertEqual(ctx.notices, [])
+        ctx.items_received.append(SimpleNamespace(item=4))
+        ctx.on_package("ReceivedItems", {"index": 4})
+        self.assertEqual(len(ctx.notices), 1)
+        self.assertIn("Table 5 unlocked", ctx.notices[0])
 
 
 class TestOnlyPlayWhileConnectedCounts(unittest.IsolatedAsyncioTestCase):

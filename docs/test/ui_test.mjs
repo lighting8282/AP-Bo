@@ -136,6 +136,16 @@ for (const [, act] of html.matchAll(/data-act="([^"]+)"/g)) {
 
 await import("../src/ui.js");
 
+// The page keeps its client to itself: catch it as Just play goes through it.
+const [clientUrl] = readFileSync(new URL("../src/ui.js", import.meta.url), "utf8").match(/client\.js\?v=\w+/);
+const { BoClient } = await import(`../src/${clientUrl}`);
+let page = null;
+const { startFreePlay } = BoClient.prototype;
+BoClient.prototype.startFreePlay = function start(...args) {
+  page = this;
+  return startFreePlay.apply(this, args);
+};
+
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tableButtons = () => $("tables").elements;
@@ -177,6 +187,35 @@ await sleep(20);
 $("builds").elements[0].elements[1].click(); // a build pile, with nothing selected
 ok($("prompt").textContent.startsWith("Select a card first"),
   "a tap on a build pile with nothing selected showed nothing next to the hand");
+// -- a Cancel leaves the board as it was ---------------------------------------
+{
+  const pick = () => $("hand").elements[0];
+  pick().click();
+  const said = $("prompt").textContent;
+  ok(/fits build pile|doesn't fit any/.test(said), `a selected card has no prompt: ${said}`);
+  globalThis.window.confirm = () => false;
+  for (const [what, press] of [["Forfeit", () => action("forfeit").click()],
+    ["Auto game", () => action("autogame").click()], ["another table", () => tableButtons()[1].click()]]) {
+    press();
+    // A redraw shows what is really selected, not what was left on screen.
+    $("edit-connection").click();
+    $("cancel-edit").click();
+    ok($("prompt").textContent === said, `cancelling ${what} dropped the selection: ${$("prompt").textContent}`);
+  }
+  globalThis.window.confirm = () => true;
+}
+
+// -- the room drops mid-game: the buttons stay ----------------------------------
+page.offline = false;
+page.connected = true;
+page.dropped();
+ok(!$("actions").hidden && !$("summary").hidden,
+  "a drop hid the action buttons: a phone had no way to pass, undo or forfeit");
+ok(!$("connect").hidden, "a drop did not offer the connect form");
+ok(!action("auto").disabled, "Auto turn is greyed after a drop");
+page.offline = true;
+page.disconnected = false;
+
 action("forfeit").click();
 await sleep(20);
 ok($("prompt").textContent.startsWith("You forfeited Table 1. It counts as a loss."),

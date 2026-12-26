@@ -6,14 +6,14 @@
 // again sends it to the first pile it fits. A selected hand card plus a tap
 // on one of your discard piles discards it and ends the turn.
 
-import { WILD, cardFile, cardName } from "./cards.js?v=6bd10167";
+import { WILD, cardFile, cardName } from "./cards.js?v=3542268b";
 import {
   MULLIGAN, LOCKED_DISCARD, RIVAL_WILD, SPARE_WILD, STACKED_STOCK, STOCK_SHRINK, STORE_PRICES,
   TABLES, TIERS, describeTable,
-} from "./data.js?v=6bd10167";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=6bd10167";
-import { HUMAN, resultText } from "./session.js?v=6bd10167";
-import { BoClient } from "./client.js?v=6bd10167";
+} from "./data.js?v=3542268b";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=3542268b";
+import { HUMAN, resultText } from "./session.js?v=3542268b";
+import { BoClient } from "./client.js?v=3542268b";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -170,13 +170,29 @@ async function runOpponents() {
   drainEvents();
 }
 
+/** The question to ask before an action that ends the game, if it needs one. */
+function warning(name) {
+  const dl = deathLinkOn();
+  if (name === "autogame") {
+    return "Let the computer play the rest of this game? You can't undo it."
+      + `${dl ? " If it loses, that sends a DeathLink to everyone linked." : ""}`;
+  }
+  if (name === "forfeit") {
+    return "Forfeit this game? It counts as a loss."
+      + `${dl ? " It also sends a DeathLink to everyone linked." : ""}`;
+  }
+  return "";
+}
+
 function act(name) {
   const s = session();
+  // Ask first: a Cancel leaves your selection as it was, on screen and off.
+  const ask = warning(name);
+  if (ask && !window.confirm(ask)) return;
   clearFlash();
   ui.hint = null;
   ui.selected = null;
   ui.buildKey = false;
-  const dl = deathLinkOn();
   switch (name) {
     case "hint":
       attempt(() => { ui.hint = s.hint(); });
@@ -191,8 +207,6 @@ function act(name) {
       }
       break;
     case "autogame":
-      if (!window.confirm("Let the computer play the rest of this game? You can't undo it."
-        + `${dl ? " If it loses, that sends a DeathLink to everyone linked." : ""}`)) return;
       attempt(() => s.autoGame());
       break;
     case "mulligan":
@@ -209,8 +223,6 @@ function act(name) {
       drainEvents();
       break;
     case "forfeit":
-      if (!window.confirm("Forfeit this game? It counts as a loss."
-        + `${dl ? " It also sends a DeathLink to everyone linked." : ""}`)) return;
       attempt(() => s.forfeit());
       break;
     default:
@@ -220,13 +232,14 @@ function act(name) {
 }
 
 function startTable(n) {
+  const s = session();
+  const leaving = gameInProgress();
+  if (leaving && !window.confirm("Leave the current game? It counts as a loss."
+    + `${deathLinkOn() ? " It also sends a DeathLink to everyone linked." : ""}`)) return;
   clearFlash();
   ui.selected = null;
   ui.hint = null;
-  const s = session();
-  if (gameInProgress()) {
-    if (!window.confirm("Leave the current game? It counts as a loss."
-      + `${deathLinkOn() ? " It also sends a DeathLink to everyone linked." : ""}`)) return;
+  if (leaving) {
     s.forfeit();
     client.afterAction();
   }
@@ -395,8 +408,11 @@ function renderHeader() {
   $("say").hidden = !client.connected;
   $("new-run").hidden = !client.offline;
   // Before you connect or press Just play there is no session of yours to show.
-  $("summary").hidden = !playing;
-  $("actions").hidden = !playing;
+  // After a drop there still is: the game goes on, and a phone has no A key to
+  // pass with.
+  const inGame = playing || client.disconnected;
+  $("summary").hidden = !inGame;
+  $("actions").hidden = !inGame;
 }
 
 function renderSummary(s) {

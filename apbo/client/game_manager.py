@@ -24,6 +24,7 @@ from kvui import GameManager
 from kivy.clock import Clock
 from kivy.core.image import Image as CoreImage
 from kivy.core.window import Window
+from kivy.effects.scroll import ScrollEffect
 from kivy.utils import escape_markup
 from kivy.graphics import Color, Rectangle
 from kivy.uix.behaviors import ButtonBehavior
@@ -34,6 +35,7 @@ from kivy.uix.image import Image
 from kivy.uix.label import Label
 from kivy.uix.layout import Layout
 from kivy.uix.popup import Popup
+from kivy.uix.scrollview import ScrollView
 from kivy.uix.widget import Widget
 
 from ..data import (
@@ -49,9 +51,19 @@ if TYPE_CHECKING:
     from .context import BoContext
 
 CARD_H = 104
-CARD_W = CARD_H * 2 // 3
 SMALL_H = 60
-SMALL_W = SMALL_H * 2 // 3
+#: Cards shrink to fit a short window, but no further than this: the rest of
+#: the tab scrolls.
+MIN_CARD_H = 60
+MIN_SMALL_H = 38
+#: Everything on the board that isn't a card: lines, buttons, tables, store.
+CHROME_H = 350
+#: Wide enough for "Pile 1: needs 12  (11)" above a small card.
+PILE_W = 112
+LOG_W = 300
+#: Below this the log goes under the board: beside it, three opponents and a
+#: full hand ran over it.
+NARROW = 1040
 
 SELECTED = (1.0, 0.85, 0.25, 1)
 TARGET = (0.30, 0.85, 0.45, 1)
@@ -117,6 +129,16 @@ def caption(text: str, height: int = 18, size: str = "12sp") -> Label:
     return lab
 
 
+def wrapped(size: str, height: int) -> Label:
+    """A left-aligned label that grows with its text. At a fixed height Kivy
+    drops the first lines of a text that wraps, which here is the news."""
+    lab = Label(markup=True, size_hint_y=None, height=height, halign="left",
+                valign="middle", font_size=size)
+    lab.bind(width=lambda w, width: setattr(w, "text_size", (width, None)),
+             texture_size=lambda w, tex: setattr(w, "height", max(height, tex[1])))
+    return lab
+
+
 class BoView(BoxLayout):
     def __init__(self, manager: "BoManager", **kwargs) -> None:
         super().__init__(orientation="horizontal", padding=6, spacing=8, **kwargs)
@@ -127,43 +149,90 @@ class BoView(BoxLayout):
         #: B was pressed: the next 1-4 picks a build pile.
         self._build_key = False
 
-        left = BoxLayout(orientation="vertical", spacing=4)
-        self.header = Label(markup=True, size_hint_y=None, height=24, halign="left",
-                            valign="middle", font_size="15sp")
-        self.subheader = Label(markup=True, size_hint_y=None, height=20, halign="left",
-                               valign="middle", font_size="13sp")
-        for lab in (self.header, self.subheader):
-            lab.bind(size=lambda w, _: setattr(w, "text_size", w.size))
-        self.opponents = BoxLayout(size_hint_y=None, height=SMALL_H + 22, spacing=10)
-        self.builds = BoxLayout(size_hint_y=None, height=CARD_H + 26, spacing=8)
-        self.mine = BoxLayout(size_hint_y=None, height=CARD_H + 26, spacing=8)
-        self.hand = BoxLayout(size_hint_y=None, height=CARD_H + 8, spacing=4)
-        # Two lines: news (a refusal, a trap, a result) above the prompt.
-        self.status = Label(markup=True, size_hint_y=None, height=40, halign="left",
-                            valign="middle", font_size="14sp")
-        self.status.bind(size=lambda w, _: setattr(w, "text_size", w.size))
-        self.actions = BoxLayout(size_hint_y=None, height=36, spacing=4)
+        self.header = wrapped("15sp", 22)
+        self.subheader = wrapped("13sp", 20)
+        self.opponents = BoxLayout(size_hint_y=None, spacing=10)
+        self.builds = BoxLayout(size_hint_y=None, spacing=8)
+        self.mine = BoxLayout(size_hint_y=None, spacing=8)
+        self.hand = BoxLayout(size_hint_y=None, spacing=4)
+        #: News (a refusal, a trap, a result) has a line of its own above the
+        #: prompt, kept when empty so the buttons don't move under the mouse.
+        self.news = wrapped("14sp", 20)
+        self.status = wrapped("14sp", 20)
+        self.actions = BoxLayout(size_hint_y=None, height=34, spacing=4)
         self.tables = GridLayout(cols=TABLE_COUNT, spacing=3, size_hint_y=None, height=46)
         self.store = BoxLayout(size_hint_y=None, height=0, spacing=3)
         self.tables_caption = caption("[b]Tables[/b] -- click to sit down")
-        for w in (self.header, self.subheader, self.opponents,
-                  caption("[b]Build piles[/b]"), self.builds,
-                  caption("[b]Your stockpile and discard piles[/b]"), self.mine,
-                  caption("[b]Your hand[/b] -- click to select, click again to auto-place"),
-                  self.hand, self.status, self.actions, self.tables_caption,
-                  self.tables, self.store, Widget()):
-            left.add_widget(w)
-
-        right = BoxLayout(orientation="vertical", size_hint_x=None, width=300, spacing=2)
-        right.add_widget(caption("[b]Table log[/b]", 20, "13sp"))
+        self.captions = [caption("[b]Build piles[/b]"),
+                         caption("[b]Your stockpile and discard piles[/b]"),
+                         caption("[b]Your hand[/b] -- click to select, click again to auto-place")]
         self.feed = Label(markup=False, halign="left", valign="top", font_size="12sp")
         self.feed.bind(size=lambda w, _: setattr(w, "text_size", w.size))
-        right.add_widget(self.feed)
+        self.log = BoxLayout(orientation="vertical", spacing=2)
+        self.log.add_widget(caption("[b]Table log[/b]", 20, "13sp"))
+        self.log.add_widget(self.feed)
 
-        self.add_widget(left)
-        self.add_widget(right)
+        self.board = BoxLayout(orientation="vertical", spacing=4, size_hint_y=None)
+        self.board.bind(minimum_height=self.board.setter("height"))
+        # Bars only: a press on a card is a click at once, never a drag.
+        self.scroll = ScrollView(do_scroll_x=False, scroll_type=["bars"], bar_width=8,
+                                 effect_cls=ScrollEffect)
+        self.scroll.add_widget(self.board)
+        self.add_widget(self.scroll)
+        self.card_h, self.small_h = CARD_H, SMALL_H
+        self._layout: tuple | None = None
+        self._was_playing = False
+        self._arrange()
+        self.bind(size=lambda *_: self._arrange())
         self._build_actions()
         Window.bind(on_key_down=self._on_key)
+
+    # -- layout ------------------------------------------------------------
+    @property
+    def card_w(self) -> int:
+        return self.card_h * 2 // 3
+
+    @property
+    def small_w(self) -> int:
+        return self.small_h * 2 // 3
+
+    def _arrange(self) -> None:
+        """Fit the tab to the window. The client opens at 800x600, where the
+        full-size board is taller than the tab and its top was cut off."""
+        cards = CARD_H * 3 + SMALL_H
+        short = self.height < cards + CHROME_H + 3 * 22  # no room for three captions
+        scale = min(1.0, max(0.0, (self.height - CHROME_H) / cards))
+        card_h = max(MIN_CARD_H, int(CARD_H * scale))
+        small_h = max(MIN_SMALL_H, int(SMALL_H * scale))
+        layout = (self.width < NARROW, short, card_h, small_h)
+        if layout == self._layout:
+            return
+        self._layout = layout
+        narrow, short, self.card_h, self.small_h = layout
+        self.builds.height = self.mine.height = card_h + 24
+        self.board.clear_widgets()
+        self.board.spacing = 2 if short else 4
+        # The captions only name what the piles' own labels already say.
+        head = [None, None, None] if short else self.captions
+        for w in (self.header, self.subheader, self.opponents, head[0], self.builds,
+                  head[1], self.mine, head[2], self.hand, self.news, self.status,
+                  self.actions, self.tables_caption, self.tables, self.store):
+            if w is not None:
+                self.board.add_widget(w)
+        if self.log.parent is not None:
+            self.log.parent.remove_widget(self.log)
+        if narrow:
+            self.log.size_hint, self.log.height = (1, None), 220
+            self.board.add_widget(self.log)
+        else:
+            self.log.size_hint, self.log.width = (None, 1), LOG_W
+            self.add_widget(self.log)
+        if self._signature is not None:
+            self.refresh(force=True)
+
+    def _show(self, widget) -> None:
+        if self.board.height > self.scroll.height:
+            self.scroll.scroll_to(widget, animate=False)
 
     # -- input -------------------------------------------------------------
     @property
@@ -357,6 +426,9 @@ class BoView(BoxLayout):
             getattr(self, f"btn_{name}").disabled = not (
                 s.my_turn if name != "forfeit" else (t is not None and t.state is State.PLAYING))
 
+        # No game, no room for one: that leaves the tables in view.
+        self.opponents.height = 0 if t is None else self.small_h + 22
+        self.hand.height = 0 if t is None else self.card_h + 8
         self._render_opponents(t)
         self._render_builds(t)
         self._render_mine(t)
@@ -364,6 +436,12 @@ class BoView(BoxLayout):
         self._render_status(s, t)
         self._render_tables(s)
         self._render_store(s)
+        # In a short window the tables are below the board: bring up
+        # whichever of the two you need next.
+        playing = t is not None and t.state is State.PLAYING
+        if playing != self._was_playing:
+            self._was_playing = playing
+            Clock.schedule_once(lambda _dt: self._show(self.header if playing else self.store))
         self.feed.text = "\n".join(self.manager.ctx.feed[-40:])
 
     def _render_opponents(self, t) -> None:
@@ -372,7 +450,7 @@ class BoView(BoxLayout):
             return
         for i, seat in enumerate(t.seats[1:], 1):
             box = BoxLayout(orientation="vertical", size_hint_x=None,
-                            width=SMALL_W * 5 + 24)
+                            width=max(224, self.small_w * 5 + 24))
             turn = "  [color=ffd479]<- playing[/color]" if t.current == i and t.state is State.PLAYING else ""
             # Hands are dealt at the start of a seat's turn: "hand 0" before
             # its first one read like an empty hand.
@@ -380,13 +458,13 @@ class BoView(BoxLayout):
             box.add_widget(caption(f"[b]{seat.name}[/b] stock {len(seat.stock)}  "
                                    f"{hand}{turn}", 18, "12sp"))
             row = BoxLayout(spacing=3)
-            f = Framed(SELECTED if t.current == i else NEUTRAL, size_hint_x=None, width=SMALL_W + 6)
+            f = Framed(SELECTED if t.current == i else NEUTRAL, size_hint_x=None, width=self.small_w + 6)
             f.add_widget(card_widget(seat.stock_top, text="out"))
             row.add_widget(f)
             row.add_widget(Widget(size_hint_x=None, width=6))
             for p in range(MAX_DISCARD_PILES):
                 top = seat.discard_top(p)
-                row.add_widget(card_widget(top, text="", size_hint_x=None, width=SMALL_W))
+                row.add_widget(card_widget(top, text="", size_hint_x=None, width=self.small_w))
             box.add_widget(row)
             self.opponents.add_widget(box)
         self.opponents.add_widget(Widget())
@@ -403,7 +481,7 @@ class BoView(BoxLayout):
         self.builds.clear_widgets()
         targets = self._targets(t)
         for b in range(BUILD_PILES):
-            col = BoxLayout(orientation="vertical", size_hint_x=None, width=CARD_W + 30)
+            col = BoxLayout(orientation="vertical", size_hint_x=None, width=PILE_W)
             if t is None:
                 col.add_widget(caption(f"Pile {b + 1}"))
                 col.add_widget(card_widget(None, text="--"))
@@ -431,7 +509,7 @@ class BoView(BoxLayout):
             self.mine.add_widget(Label(text="No game in progress -- pick a table below."))
             return
         me = t.seats[HUMAN]
-        col = BoxLayout(orientation="vertical", size_hint_x=None, width=CARD_W + 30)
+        col = BoxLayout(orientation="vertical", size_hint_x=None, width=PILE_W)
         col.add_widget(caption(f"[b]Stockpile[/b] ({len(me.stock)})"))
         stock_fits = s_turn(t) and me.stock_top is not None and any(
             t.fits(me.stock_top, b) for b in range(BUILD_PILES))
@@ -446,7 +524,7 @@ class BoView(BoxLayout):
         hand_selected = self.selected is not None and self.selected[0] == "hand"
         for p in range(MAX_DISCARD_PILES):
             stack = me.discards[p]
-            col = BoxLayout(orientation="vertical", size_hint_x=None, width=CARD_W + 30)
+            col = BoxLayout(orientation="vertical", size_hint_x=None, width=PILE_W)
             locked = p >= me.discard_slots
             under = " ".join(card_name(c) for c in stack[-5:-1])
             col.add_widget(caption(
@@ -478,6 +556,8 @@ class BoView(BoxLayout):
         me = t.seats[HUMAN]
         playable = {i for i, c in enumerate(me.hand)
                     if any(t.fits(c, b) for b in range(BUILD_PILES))}
+        # Bo Cards and Spare Wilds take a hand to 11 cards: narrow them to fit.
+        width = min(self.card_w + 6, (self.board.width - 4 * len(me.hand)) / max(1, len(me.hand)))
         for i, card in enumerate(me.hand):
             if self.selected == ("hand", i):
                 color = SELECTED
@@ -485,7 +565,7 @@ class BoView(BoxLayout):
                 color = PLAYABLE
             else:
                 color = NEUTRAL
-            frame = Framed(color, size_hint_x=None, width=CARD_W + 6)
+            frame = Framed(color, size_hint_x=None, width=width)
             frame.add_widget(card_widget(card, on_press=lambda i=i: self.select(("hand", i))))
             self.hand.add_widget(frame)
         self.hand.add_widget(Widget())
@@ -493,7 +573,7 @@ class BoView(BoxLayout):
     def _render_status(self, s, t) -> None:
         # Refusals, traps, results and unlocks used to reach only the console tab.
         notices = " ".join(self.manager.ctx.notices)
-        news = f"[color=ffd479]{escape_markup(notices)}[/color]\n" if notices else ""
+        news = f"[color=ffd479]{escape_markup(notices)}[/color]" if notices else ""
         if self.hint_text and s.my_turn and self.selected is None:
             prompt = f"[color=ffd479]Hint:[/color] {self.hint_text}"
         elif t is None:
@@ -527,7 +607,8 @@ class BoView(BoxLayout):
                 prompt = (f"[b]{card_name(card)}[/b] doesn't fit any build pile. "
                           + ("Click one of your discard piles to discard it and end your turn."
                              if from_hand else "Pick another card."))
-        self.status.text = news + prompt
+        self.news.text = news
+        self.status.text = prompt
 
     def _render_tables(self, s) -> None:
         self.tables.clear_widgets()
