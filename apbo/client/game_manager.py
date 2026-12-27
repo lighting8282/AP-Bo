@@ -509,6 +509,7 @@ class BoView(BoxLayout):
         if t is None:
             return
         levels = TABLES[self.session.table_number].opponents
+        self.opponents.add_widget(Widget())  # one each side: the row sits in the middle
         for i, seat in enumerate(t.seats[1:], 1):
             box = BoxLayout(orientation="vertical", size_hint_x=None,
                             width=max(224, self.small_w * 5 + 24))
@@ -541,6 +542,7 @@ class BoView(BoxLayout):
     def _render_builds(self, t) -> None:
         self.builds.clear_widgets()
         targets = self._targets(t)
+        self.builds.add_widget(Widget())  # as wide as the deck info on the right
         for b in range(BUILD_PILES):
             col = BoxLayout(orientation="vertical", size_hint_x=None, width=PILE_W)
             if t is None:
@@ -570,6 +572,7 @@ class BoView(BoxLayout):
             self.mine.add_widget(Label(text="No game in progress -- pick a table below."))
             return
         me = t.seats[HUMAN]
+        self.mine.add_widget(Widget())
         col = BoxLayout(orientation="vertical", size_hint_x=None, width=PILE_W)
         col.add_widget(caption(f"[b]Stockpile[/b] ({len(me.stock)})"))
         stock_fits = s_turn(t) and me.stock_top is not None and any(
@@ -620,7 +623,8 @@ class BoView(BoxLayout):
         playable = {i for i, c in enumerate(me.hand)
                     if any(t.fits(c, b) for b in range(BUILD_PILES))}
         # Bo Cards and Spare Wilds take a hand to 11 cards: narrow them to fit.
-        width = min(self.card_w + 6, (self.board.width - 4 * len(me.hand)) / max(1, len(me.hand)))
+        width = min(self.card_w + 6, (self.board.width - 4 * (len(me.hand) + 1)) / max(1, len(me.hand)))
+        self.hand.add_widget(Widget())
         for i, card in enumerate(me.hand):
             if self.selected == ("hand", i):
                 color = SELECTED

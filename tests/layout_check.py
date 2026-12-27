@@ -52,6 +52,7 @@ from kivy.input.motionevent import MotionEvent  # noqa: E402
 from worlds.apbo.client import game_manager as gm  # noqa: E402
 from worlds.apbo.client.session import BoSession  # noqa: E402
 
+sys.stderr = sys.__stderr__  # Kivy's own swallows tracebacks
 failures: list[str] = []
 
 
@@ -59,6 +60,11 @@ def check(condition, message):
     if not condition:
         failures.append(message)
         print(f"FAIL {message}")
+
+
+def cards(row):
+    """What is in a row, left to right, without the spacers that center it."""
+    return [w for w in reversed(row.children) if type(w) is not gm.Widget]
 
 
 def settle():
@@ -123,8 +129,12 @@ for name, size in (("800x600", (788, 475)), ("1024x768", (1010, 640)), ("1280x72
         w = getattr(view, part)
         check(w.texture_size[1] <= w.height + 1, f"{name}: the text of {part} is cut off")
     for part in ("opponents", "builds", "mine", "hand", "actions"):
-        cards = [c for c in getattr(view, part).children if type(c) is not gm.Widget]
-        check(max(c.right for c in cards) <= view.board.right + 1, f"{name}: {part} runs over the side")
+        row = cards(getattr(view, part))
+        check(max(c.right for c in row) <= view.board.right + 1, f"{name}: {part} runs over the side")
+        if part != "actions":
+            row = [c for c in row if not isinstance(c, gm.Label) or isinstance(c, gm.Button)]  # not the deck info
+            middle = (row[0].x + row[-1].right) / 2
+            check(abs(middle - view.board.center_x) <= 2, f"{name}: {part} is {middle - view.board.center_x:+.0f} off center")
     for box in view.opponents.children:
         if type(box) is not gm.Widget:
             name_line = box.children[-1]
@@ -148,7 +158,7 @@ for name, size in (("800x600", (788, 475)), ("1024x768", (1010, 640)), ("1280x72
         check(button.texture_size[0] <= button.width + 1 and button.texture_size[1] <= button.height + 1,
               f"{name}: the text of {button.text!r} is cut off")
     ctx.disconnected = False
-    click(view, view.hand.children[-1].children[0])  # children run last to first
+    click(view, cards(view.hand)[0].children[0])
     check(view.selected == ("hand", 0), f"{name}: a click on the first hand card selected {view.selected}")
     s.forfeit()
     s.settle()
@@ -184,7 +194,7 @@ ran.clear()
 s.table.seats[0].hand[0] = 0  # a wild: it fits all four piles
 view.selected = None
 draw()
-for what, press_it in (("click", lambda: click(view, view.hand.children[-1].children[0])), ("key", lambda: press("1"))):
+for what, press_it in (("click", lambda: click(view, cards(view.hand)[0].children[0])), ("key", lambda: press("1"))):
     press_it()
     check(view.selected == ("hand", 0), f"a {what} selects the card")
     press_it()
@@ -200,16 +210,16 @@ view.selected = None
 draw()
 # B or D, then the mouse instead: the next number is a hand card again.
 press("d")
-click(view, view.hand.children[-1].children[0])
+click(view, cards(view.hand)[0].children[0])
 check("Press 1-4" not in view.status.text, "a click left D waiting")
 press("2")
 check(view.selected == ("hand", 1) and not ran, f"D, a click, then 2: {view.selected}, {ran}")
 press("2")
 # A click that can do nothing says why, and the wrong pile keeps the card.
-build = lambda i: list(reversed(view.builds.children))[i].children[0].children[0]
+build = lambda i: cards(view.builds)[i].children[0].children[0]
 click(view, build(0))
 check("Select a card first" in view.news.text, f"a build pile with nothing selected: {view.news.text!r}")
-click(view, list(reversed(view.mine.children))[2].children[0].children[0])
+click(view, cards(view.mine)[1].children[0].children[0])
 check("Select a hand card first" in view.news.text, f"an empty discard pile: {view.news.text!r}")
 s.table.seats[0].hand[1] = 9
 draw()
@@ -224,7 +234,7 @@ press("1")
 check(marks(view.builds) == ["target"] * 4, f"a wild has no arrow on every pile: {marks(view.builds)}")
 press("1")
 press("1")
-click(view, list(reversed(view.builds.children))[2].children[0].children[0])
+click(view, cards(view.builds)[2].children[0].children[0])
 check(ran == ["/p h1 3"], f"the pile that was clicked gets the card: {ran}")
 view.manager.server_connect_bar = types.SimpleNamespace(focus=True)
 view.selected = None
