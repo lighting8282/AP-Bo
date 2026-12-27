@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AP Bo">
+  <!-- Original mark for AP Bo: a pile being built, one card a step above the
+       last, in the deck's own colors (a Wild, then red, green and blue), with
+       the front card reading AP over Bo. Drawn by hand as plain shapes, as a
+       sibling to AP_10's; not derived from any other game's logo. Square, so
+       the browser tab gets all of it. -->
+  <defs>
+    <rect id="card" width="29" height="41" rx="4.5"/>
+  </defs>
+  <g stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round">
+    <use href="#card" x="33" y="2" fill="#8c4cc6"/>
+    <use href="#card" x="25.5" y="7" fill="#c53737"/>
+    <use href="#card" x="18" y="12" fill="#2f9e52"/>
+    <use href="#card" x="10.5" y="16.5" fill="#336bd8"/>
+    <rect x="2" y="21" width="31" height="41" rx="5" fill="#f4c95d"/>
+  </g>
+  <g fill="#33270a" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900">
+    <text x="17.5" y="39" font-size="15">AP</text>
+    <text x="17.5" y="55.5" font-size="17">Bo</text>
+  </g>
+</svg>

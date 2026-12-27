@@ -6,14 +6,14 @@
 // again sends it to the first pile it fits. A selected hand card plus a tap
 // on one of your discard piles discards it and ends the turn.
 
-import { WILD, cardFile, cardName } from "./cards.js?v=aa923874";
+import { WILD, cardFile, cardName } from "./cards.js?v=0427556c";
 import {
   MULLIGAN, LOCKED_DISCARD, RIVAL_WILD, SPARE_WILD, STACKED_STOCK, STOCK_SHRINK, STORE_PRICES,
   TABLES, TIERS, describeTable, storeGate,
-} from "./data.js?v=aa923874";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=aa923874";
-import { HUMAN, resultText, youText } from "./session.js?v=aa923874";
-import { BoClient } from "./client.js?v=aa923874";
+} from "./data.js?v=0427556c";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=0427556c";
+import { HUMAN, resultText, youText } from "./session.js?v=0427556c";
+import { BoClient } from "./client.js?v=0427556c";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -437,6 +437,8 @@ function renderHeader() {
   // After a drop there still is: the game goes on, and a phone has no A key to
   // pass with.
   const inGame = playing || client.disconnected;
+  // The big centered header is for arriving; it would push a game off the screen.
+  $("header").className = inGame ? "" : "front";
   $("summary").hidden = !inGame;
   $("actions").hidden = !inGame;
 }

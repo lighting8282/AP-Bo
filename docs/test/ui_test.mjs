@@ -162,6 +162,7 @@ await import("../src/ui.js");
   const at = (id) => document.getElementById(id);
   ok(at("url").value === "last:1" && at("slot").value === "Last", `filled in on load: ${at("slot").value} @ ${at("url").value}`);
   ok(at("recent").elements.length === 2, "the recent rooms are not offered on load");
+  ok(at("header").className === "front", "the big header is not up on arrival");
 
   // The colors: remembered, switched at once, and never an unknown one.
   const now = () => document.documentElement.dataset.theme;
@@ -359,6 +360,9 @@ const prompt = () => $("prompt").textContent;
   ok(!$("connect-button").disabled && page.offline, "a failed connect did not leave free play as it was");
   $("cancel-edit").click();
   ok($("status").textContent === "free play" && !prompt().includes("Bob"), "Cancel left the old error up");
+  $("edit-connection").click();
+  ok(!$("connect").hidden && $("header").className === "", "changing rooms put the big header over a game");
+  $("cancel-edit").click();
 }
 
 // -- one click back to a recent room, and the last one filled in ------------------------------
@@ -421,6 +425,7 @@ page.connected = true;
 page.connectError = "An old error.";
 page.dropped();
 ok($("status").textContent === "disconnected: play doesn't count", `an old error hid the drop: ${$("status").textContent}`);
+ok(!$("connect").hidden && $("header").className === "", "a drop put the big header over the game");
 ok(!$("actions").hidden && !$("summary").hidden,
   "a drop hid the action buttons: a phone had no way to pass, undo or forfeit");
 ok(!$("connect").hidden, "a drop did not offer the connect form");

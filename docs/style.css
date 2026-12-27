@@ -155,16 +155,34 @@ button.small { min-height: 30px; padding: 4px 8px; font-size: 13px; }
 header { background: var(--panel); padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 h1 { font-size: 18px; margin: 0; }
+.brand { display: flex; align-items: center; gap: 8px; }
+.brand img { display: block; }
+.tagline { display: none; color: var(--muted); }
+.tagline a { color: var(--note); font-weight: 600; }
 #status { color: var(--muted); font-size: 13px; flex: 1; }
 #status.ok { color: var(--target); }
 #status.err { color: var(--danger); }
-#connect { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
-#connect input { flex: 1 1 140px; min-width: 0; }
-#connect .or { color: var(--muted); }
+#connect { display: flex; flex-wrap: wrap; gap: 6px; max-width: 720px; margin: 8px auto 0;
+           align-items: center; justify-content: center; }
+#connect input { flex: 1 1 130px; min-width: 0; }
+#connect #url { flex: 1.6 1 185px; } /* the port is at the end: it has to show */
+#connect .offer { flex-basis: 100%; text-align: center; color: var(--muted); font-size: 13px; }
+#connect .offer button { min-height: 36px; margin-left: 4px; color: var(--text); }
 /* The last rooms you joined, in a row of their own under the form. */
-#recent { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+#recent { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 #recent:empty { display: none; }
 #recent button { max-width: 100%; min-height: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Before you play, the header is the front door: the logo large, and the way in
+   under it. ui.js drops this once there is a game to make room for. */
+header.front { padding: 20px 12px 16px; }
+.front .bar { flex-direction: column; gap: 6px; text-align: center; }
+.front .brand { flex-direction: column; gap: 6px; }
+.front .brand img { width: 112px; height: 112px; }
+.front h1 { font-size: 30px; line-height: 1.1; }
+.front .tagline { display: block; }
+.front #status { flex: none; }
+.front #connect { margin-top: 12px; }
 
 main { padding: 8px 12px 24px; display: grid; gap: 12px; }
 @media (min-width: 980px) {

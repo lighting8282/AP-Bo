@@ -6,17 +6,21 @@
 <meta name="theme-color" id="theme-color" content="#245846">
 <meta name="description" content="AP Bo for Archipelago, in the browser. Connect to a multiworld room or just play.">
 <title>AP Bo</title>
-<link rel="icon" href="assets/cards/wild.png">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=0427556c">
 <script>
   // Before the first paint, so the page never flashes another color scheme.
   try { document.documentElement.dataset.theme = localStorage.getItem("apbo_colors") || "garden"; } catch { /* fine */ }
 </script>
-<link rel="stylesheet" href="style.css?v=aa923874">
+<link rel="stylesheet" href="style.css?v=0427556c">
 </head>
 <body>
-<header>
+<header id="header" class="front">
   <div class="bar">
-    <h1>AP Bo</h1>
+    <div class="brand">
+      <img src="assets/logo.svg?v=0427556c" alt="" width="30" height="30">
+      <h1>AP Bo</h1>
+    </div>
+    <span class="tagline">A card game for <a href="https://archipelago.gg" target="_blank" rel="noopener">Archipelago</a></span>
     <span id="status" role="status">not connected</span>
     <button type="button" id="edit-connection" class="small" hidden title="Change the room, or switch to free play">Connection…</button>
   </div>
@@ -25,9 +29,9 @@
     <input id="slot" placeholder="Slot name" aria-label="Slot name">
     <input id="password" type="password" placeholder="Password" aria-label="Password">
     <button type="submit" id="connect-button">Connect</button>
-    <span class="or">or <button type="button" id="free-play">Just play</button></span>
-    <button type="button" id="cancel-edit" class="small" hidden>Cancel</button>
+    <button type="button" id="cancel-edit" hidden>Cancel</button>
     <div id="recent" role="group" aria-label="Recent rooms"></div>
+    <span class="offer">No Archipelago room? <button type="button" id="free-play" class="small">Just play</button></span>
   </form>
 </header>
 
@@ -115,6 +119,6 @@
   </aside>
 </main>
 
-<script type="module" src="src/ui.js?v=aa923874"></script>
+<script type="module" src="src/ui.js?v=0427556c"></script>
 </body>
 </html>
