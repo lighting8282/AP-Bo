@@ -29,6 +29,8 @@ The deck has 162 cards: 12 each of 1-12, plus 18 wild Bo cards.
   - It can only connect to secure (`wss://`) rooms, such as archipelago.gg. A room hosted
     on your own PC needs the desktop client or a locally served copy of the page.
   - It shares its save with the desktop client, so you can switch between them on one slot.
+  - It fills in the last server and slot you joined, and has a button for each of the last three rooms
+    you joined: one click reconnects. Passwords are never saved.
 
 ## Tables
 
@@ -193,6 +195,8 @@ Both the desktop client and the web client have these.
 - Each table button shows its opponents and stockpile size, and P / W / D marks for the checks
   you have done there (a dot for one not done yet).
 - The log shows every opponent move. The web client's log also shows items sent and received in the room.
+- The web client has four color schemes: Garden felt, Warm linen, Clear sky and Lavender dusk.
+  Switch with **Colors** under the tables at any time, even mid-game. Your browser remembers it.
 - Your stats are saved on the Archipelago server, so they carry over between sessions and
   between the desktop and web clients.
 

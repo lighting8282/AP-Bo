@@ -3,11 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1720">
+<meta name="theme-color" id="theme-color" content="#245846">
 <meta name="description" content="AP Bo for Archipelago, in the browser. Connect to a multiworld room or just play.">
 <title>AP Bo</title>
 <link rel="icon" href="assets/cards/wild.png">
-<link rel="stylesheet" href="style.css?v=9e244cdd">
+<script>
+  // Before the first paint, so the page never flashes another color scheme.
+  try { document.documentElement.dataset.theme = localStorage.getItem("apbo_colors") || "garden"; } catch { /* fine */ }
+</script>
+<link rel="stylesheet" href="style.css?v=aa923874">
 </head>
 <body>
 <header>
@@ -23,6 +27,7 @@
     <button type="submit" id="connect-button">Connect</button>
     <span class="or">or <button type="button" id="free-play">Just play</button></span>
     <button type="button" id="cancel-edit" class="small" hidden>Cancel</button>
+    <div id="recent" role="group" aria-label="Recent rooms"></div>
   </form>
 </header>
 
@@ -65,6 +70,14 @@
           <option value="800">Long</option>
         </select>
       </label>
+      <label>Colors
+        <select id="colors">
+          <option value="garden" selected>Garden felt</option>
+          <option value="linen">Warm linen</option>
+          <option value="sky">Clear sky</option>
+          <option value="lavender">Lavender dusk</option>
+        </select>
+      </label>
       <button type="button" id="new-run" class="small" hidden>Reset free-play stats</button>
     </div>
   </section>
@@ -102,6 +115,6 @@
   </aside>
 </main>
 
-<script type="module" src="src/ui.js?v=9e244cdd"></script>
+<script type="module" src="src/ui.js?v=aa923874"></script>
 </body>
 </html>

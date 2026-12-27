@@ -112,6 +112,7 @@ const documentNode = new El("body");
 const byId = new Map();
 globalThis.document = {
   body: documentNode,
+  documentElement: new El("html"),
   activeElement: documentNode,
   getElementById(id) {
     if (!byId.has(id)) {
@@ -142,7 +143,66 @@ for (const [, act] of html.matchAll(/data-act="([^"]+)"/g)) {
   document.getElementById("actions").append(b);
 }
 
+// An earlier visit: two rooms joined, then a slot name mistyped.
+store.set("apbo_recent_rooms", JSON.stringify([{ server: "last:1", slot: "Last" }, { server: "old:1", slot: "Old" }]));
+store.set("apbo_slot", "Typo");
+store.set("apbo_colors", "lavender");
+
+// The color schemes, read from the real stylesheet.
+const css = readFileSync(new URL("../style.css", import.meta.url), "utf8");
+const themes = {};
+for (const [, name, body] of css.matchAll(/^:root(?:\[data-theme="(\w+)"\])? \{\n([^}]*)\}/gm)) {
+  themes[name ?? "garden"] = Object.fromEntries([...body.matchAll(/--([a-z-]+): (#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]]));
+}
+globalThis.getComputedStyle = (node) => ({
+  getPropertyValue: (name) => ` ${themes[node.dataset.theme][name.slice(2)]}`,
+});
 await import("../src/ui.js");
+{
+  const at = (id) => document.getElementById(id);
+  ok(at("url").value === "last:1" && at("slot").value === "Last", `filled in on load: ${at("slot").value} @ ${at("url").value}`);
+  ok(at("recent").elements.length === 2, "the recent rooms are not offered on load");
+
+  // The colors: remembered, switched at once, and never an unknown one.
+  const now = () => document.documentElement.dataset.theme;
+  ok(now() === "lavender" && at("colors").value === "lavender", `the saved colors were not used: ${now()}`);
+  for (const name of Object.keys(themes)) {
+    at("colors").value = name;
+    at("colors").dispatch("change");
+    ok(now() === name && store.get("apbo_colors") === name, `picking ${name}: ${now()}, saved ${store.get("apbo_colors")}`);
+    ok(at("theme-color").attributes.content === themes[name].panel, `${name}: the browser bar is ${at("theme-color").attributes.content}`);
+  }
+  at("colors").value = "nonsense";
+  at("colors").dispatch("change");
+  ok(now() === "garden" && store.get("apbo_colors") === "garden", `unknown colors: ${now()}`);
+  store.clear();
+}
+
+// Every scheme sets the same colors, is on the menu, and can be read.
+{
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const menu = [...html.match(/<select id="colors">[^]*?<\/select>/)[0].matchAll(/value="(\w+)"/g)].map((m) => m[1]);
+  ok(menu.join() === "garden,linen,sky,lavender" && Object.keys(themes).join() === menu.join(),
+    `menu ${menu}, stylesheet ${Object.keys(themes)}`);
+  const light = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => {
+    const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const text = `text/bg text/panel text/btn text/slot muted/bg muted/panel muted/slot note/bg note/panel target/bg target/panel
+    danger/bg danger/panel won-text/won open-text/open trap-text/trap you/panel room/panel`;
+  const marks = "accent/bg select/bg select/panel target/slot playable/bg playable/panel stock/bg slot-line/bg";
+  for (const [name, colors] of Object.entries(themes)) {
+    ok(Object.keys(colors).join() === Object.keys(themes.garden).join(), `${name} does not set the same colors as garden`);
+    for (const [pairs, least] of [[text, 4.5], [marks, 3]]) {
+      const poor = pairs.trim().split(/\s+/).map((pair) => [pair, contrast(...pair.split("/").map((c) => colors[c]))])
+        .filter(([, c]) => !(c >= least)).map(([pair, c]) => `${pair} ${c.toFixed(2)}`);
+      ok(poor.length === 0, `${name}, under ${least}:1: ${poor.join(", ")}`);
+    }
+  }
+}
 
 // The page keeps its client to itself: catch it as Just play goes through it.
 const [clientUrl] = readFileSync(new URL("../src/ui.js", import.meta.url), "utf8").match(/client\.js\?v=\w+/);
@@ -299,6 +359,60 @@ const prompt = () => $("prompt").textContent;
   ok(!$("connect-button").disabled && page.offline, "a failed connect did not leave free play as it was");
   $("cancel-edit").click();
   ok($("status").textContent === "free play" && !prompt().includes("Bob"), "Cancel left the old error up");
+}
+
+// -- one click back to a recent room, and the last one filled in ------------------------------
+{
+  const recent = () => $("recent").elements;
+  const texts = () => recent().map((b) => b.textContent).join(", ");
+  ok(recent().length === 0, `a failed connect was remembered as a room: ${texts()}`);
+  const tried = [];
+  let answer = () => Promise.resolve({});
+  page.makeClient = () => ({
+    socket: { on() {}, disconnect() {} },
+    items: { on() {}, received: [] },
+    messages: { on() {} },
+    deathLink: { on() {} },
+    room: { checkedLocations: [] },
+    players: { self: { team: 0, slot: 1, name: "x" } },
+    storage: { fetch: async () => null },
+    login: (url, slot, _game, options) => { tried.push([url, slot, options.password]); return answer(); },
+  });
+  const join = async (server, slot, password = "") => {
+    $("url").value = server;
+    $("slot").value = slot;
+    $("password").value = password;
+    $("connect").dispatch("submit");
+    await sleep(5);
+  };
+  for (const [server, slot] of [["a:1", "Ann"], ["b:2", "Ben"], ["c:3", "Cat"], ["b:2", "Ben"], ["d:4", "Dee"]]) {
+    await join(server, slot, "secret");
+  }
+  ok(texts() === "Dee @ d:4, Ben @ b:2, Cat @ c:3", `the last three rooms, newest first: ${texts()}`);
+  ok(![...store.values()].some((v) => v.includes("secret")), "a password was stored");
+  tried.length = 0;
+  recent()[2].click();
+  ok(recent().every((b) => b.disabled), "a second room could be clicked while connecting");
+  await sleep(5);
+  ok(tried.length === 1 && tried[0].join() === "ws://c:3,Cat,", `one click did not connect, or sent another room's password: ${tried}`);
+  ok($("status").textContent === "connected as Cat" && texts().startsWith("Cat @ c:3"), `after the click: ${$("status").textContent}, ${texts()}`);
+  answer = () => Promise.reject(Object.assign(new Error("no"), { errors: ["InvalidPassword"] }));
+  $("edit-connection").click();
+  recent()[1].click();
+  await sleep(5);
+  ok($("status").textContent === "This room needs a password." && document.activeElement === $("password"),
+    `a room with a password: ${$("status").textContent}`);
+  ok(texts().startsWith("Cat @ c:3"), `a refused room was moved to the front: ${texts()}`);
+  store.set("apbo_recent_rooms", '[1, {"server": 5}, {"server": "ok:1", "slot": "Ok"}]');
+  page.onUpdate();
+  ok(texts() === "Ok @ ok:1", `junk in storage: ${texts()}`);
+  store.set("apbo_recent_rooms", "{nonsense");
+  page.onUpdate();
+  ok(recent().length === 0, "unreadable storage broke the form");
+  $("cancel-edit").click();
+  $("free-play").click();
+  tableButtons()[0].click();
+  await sleep(20);
 }
 
 // -- the room drops mid-game: the buttons stay ----------------------------------

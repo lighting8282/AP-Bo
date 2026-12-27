@@ -6,14 +6,14 @@
 // again sends it to the first pile it fits. A selected hand card plus a tap
 // on one of your discard piles discards it and ends the turn.
 
-import { WILD, cardFile, cardName } from "./cards.js?v=9e244cdd";
+import { WILD, cardFile, cardName } from "./cards.js?v=aa923874";
 import {
   MULLIGAN, LOCKED_DISCARD, RIVAL_WILD, SPARE_WILD, STACKED_STOCK, STOCK_SHRINK, STORE_PRICES,
   TABLES, TIERS, describeTable, storeGate,
-} from "./data.js?v=9e244cdd";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=9e244cdd";
-import { HUMAN, resultText, youText } from "./session.js?v=9e244cdd";
-import { BoClient } from "./client.js?v=9e244cdd";
+} from "./data.js?v=aa923874";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=aa923874";
+import { HUMAN, resultText, youText } from "./session.js?v=aa923874";
+import { BoClient } from "./client.js?v=aa923874";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -430,6 +430,7 @@ function renderHeader() {
   $("connect").hidden = playing && !ui.editing;
   $("edit-connection").hidden = !playing || ui.editing;
   $("cancel-edit").hidden = !playing || !ui.editing;
+  renderRecent();
   $("say").hidden = !client.connected;
   $("new-run").hidden = !client.offline;
   // Before you connect or press Just play there is no session of yours to show.
@@ -774,6 +775,45 @@ function recall(key) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
+// The last three rooms you joined, newest first, as AP_10 keeps them: server
+// and slot only. A password is never stored.
+const RECENT_KEY = "apbo_recent_rooms";
+const RECENT_MAX = 3;
+
+function recentRooms() {
+  let list;
+  try { list = JSON.parse(recall(RECENT_KEY)); } catch { /* not ours: start over */ }
+  return (Array.isArray(list) ? list : [])
+    .filter((r) => r && typeof r.server === "string" && typeof r.slot === "string").slice(0, RECENT_MAX);
+}
+
+function rememberRoom(server, slot) {
+  const others = recentRooms().filter((r) => r.server !== server || r.slot !== slot);
+  remember(RECENT_KEY, JSON.stringify([{ server, slot }, ...others].slice(0, RECENT_MAX)));
+}
+
+/** One button per recent room: a click fills the form in and connects. */
+function renderRecent() {
+  const box = $("recent");
+  box.replaceChildren();
+  recentRooms().forEach(({ server, slot }, i) => {
+    const b = el("button", "small", `${slot} @ ${server}`);
+    b.type = "button";
+    b.title = `Connect to ${server} as ${slot}`;
+    b.disabled = Boolean(ui.connecting);
+    b.dataset.focus = `recent-${i}`;
+    focusables.set(`recent-${i}`, b);
+    b.addEventListener("click", () => {
+      // A password typed for another room is not this one's.
+      if ($("url").value.trim() !== server || $("slot").value.trim() !== slot) $("password").value = "";
+      $("url").value = server;
+      $("slot").value = slot;
+      connect();
+    });
+    box.append(b);
+  });
+}
+
 /** Connecting or Just play replaces the session: say so before a game is lost. */
 function leaveGameOk() {
   return !gameInProgress() || window.confirm("Leave this game? It won't count.");
@@ -788,7 +828,7 @@ function connectError(url, err) {
   const reasons = {
     InvalidSlot: `No slot called "${slot}" in this room.`,
     InvalidGame: `"${slot}" is not an AP Bo slot.`,
-    InvalidPassword: "Wrong password for this room.",
+    InvalidPassword: $("password").value ? "Wrong password for this room." : "This room needs a password.",
     IncompatibleVersion: "This room runs an Archipelago version this page can't join.",
   };
   const known = (err.errors ?? []).map((e) => reasons[e]).filter(Boolean);
@@ -797,9 +837,9 @@ function connectError(url, err) {
   return `Could not connect: ${err.message ?? err}`;
 }
 
-$("connect").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  let url = $("url").value.trim();
+async function connect() {
+  const server = $("url").value.trim();
+  let url = server;
   const slot = $("slot").value.trim();
   if (!url || !slot) {
     client.connectError = "Enter the server address and your slot name.";
@@ -812,15 +852,15 @@ $("connect").addEventListener("submit", async (event) => {
   if (!leaveGameOk()) return;
   // The published page is HTTPS, which can only open wss:// sockets.
   if (!/^wss?:\/\//.test(url)) url = `${location.protocol === "https:" ? "wss" : "ws"}://${url}`;
-  remember("apbo_url", $("url").value.trim());
-  remember("apbo_slot", slot);
   $("connect-button").disabled = true;
   clearFlash();
   client.connectError = "";
   ui.connecting = true;
   render();
+  let needsPassword = false;
   try {
     if (!await client.connect(url, slot, $("password").value)) return; // Just play instead
+    rememberRoom(server, slot);
     ui.editing = false;
     clearFlash(); // an old error, or the last room's "Disconnected"
     ui.lostFocus = "";
@@ -831,6 +871,7 @@ $("connect").addEventListener("submit", async (event) => {
     ui.recap = "";
   } catch (err) {
     client.connectError = connectError(url, err);
+    needsPassword = err.errors?.includes("InvalidPassword");
     log(client.connectError, "sys");
     clearFlash();
     flash(client.connectError, 8000);
@@ -838,7 +879,12 @@ $("connect").addEventListener("submit", async (event) => {
     ui.connecting = false;
     $("connect-button").disabled = false;
     render();
+    if (needsPassword) $("password").focus?.();
   }
+}
+$("connect").addEventListener("submit", (event) => {
+  event.preventDefault();
+  connect();
 });
 
 $("free-play").addEventListener("click", () => {
@@ -879,6 +925,22 @@ $("say").addEventListener("submit", (event) => {
 });
 $("speed").value = recall("apbo_speed") ?? "350";
 $("speed").addEventListener("change", () => remember("apbo_speed", $("speed").value));
+
+/** The color schemes live in style.css; anything it doesn't know is Garden felt. */
+const COLORS = ["garden", "linen", "sky", "lavender"];
+function setColors(name) {
+  const theme = COLORS.includes(name) ? name : COLORS[0];
+  document.documentElement.dataset.theme = theme;
+  $("colors").value = theme;
+  // The browser's own bar on a phone matches the page header.
+  const panel = getComputedStyle(document.documentElement).getPropertyValue("--panel").trim();
+  $("theme-color").setAttribute("content", panel);
+}
+setColors(recall("apbo_colors"));
+$("colors").addEventListener("change", () => {
+  setColors($("colors").value);
+  remember("apbo_colors", $("colors").value);
+});
 $("actions").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-act]");
   if (button && !button.disabled) act(button.dataset.act);
@@ -936,8 +998,11 @@ window.addEventListener?.("beforeunload", (event) => {
   event.returnValue = "";
 });
 
-// Prefill, and accept ?server=...&slot=... links (e.g. from a room page).
+// Fill in the last room you joined (not a typo you tried), and accept
+// ?server=...&slot=... links (e.g. from a room page). apbo_url and apbo_slot
+// are what this page kept before it had the list.
 const params = new URLSearchParams(location.search);
-$("url").value = params.get("server") ?? recall("apbo_url") ?? $("url").value;
-$("slot").value = params.get("slot") ?? recall("apbo_slot") ?? "";
+const last = recentRooms()[0] ?? { server: recall("apbo_url"), slot: recall("apbo_slot") };
+$("url").value = params.get("server") ?? last.server ?? $("url").value;
+$("slot").value = params.get("slot") ?? last.slot ?? "";
 render();

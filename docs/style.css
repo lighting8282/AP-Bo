@@ -1,24 +1,127 @@
+/* The colors. Garden felt is the default; the Colors menu puts one of the others
+   on <html data-theme>. docs/test/ui_test.mjs checks the contrast of each. */
 :root {
-  --bg: #0f1720;
-  --panel: #18222e;
-  --felt: #1d3a2c;
-  --text: #e7edf3;
-  --muted: #9fb0c0;
-  --accent: #4f8fe8;
+  color-scheme: dark;
+  --bg: #2b6852;
+  --panel: #245846;
+  --text: #fdf8ec;
+  --muted: #d8eadf;
+  --line: #4c8b72;
+  --btn: #37775e;
+  --btn-line: #5f9f85;
+  --accent: #9bd3ff;
   --select: #ffd34d;
-  --target: #4ddc7a;
-  --playable: #45b06a; /* 4.5:1 or better on the card backgrounds */
-  --danger: #e06464;
-  --won: #26784a;
-  --open: #3565aa;
-  --locked: #333b45;
+  --note: #ffe08a;
+  --target: #a6ffc0;
+  --playable: #7fdc9b;
+  --danger: #ffcec6;
+  --won: #bfe8c4;
+  --won-line: #bfe8c4;
+  --won-text: #17402c;
+  --open: #f4c95d;
+  --open-text: #33270a;
+  --trap: #6b2a2a;
+  --trap-line: #a85a52;
+  --trap-text: #ffe0da;
+  --stock: #e6a65c;
+  --slot: #245846;
+  --slot-line: #8abfa7;
+  --you: #d4e6ff;
+  --room: #c8f2cd;
   /* Sized so a 7-card hand fits a 360px phone without scrolling sideways. */
   --card-w: clamp(44px, calc((100vw - 56px) / 7), 76px);
   --mini-w: clamp(20px, calc((100vw - 120px) / 10), 34px);
   /* Piles get more room than hand cards: there are only five in a row. */
   --pile-w: clamp(44px, calc((100vw - 80px) / 5), 84px);
   --opp-w: clamp(28px, calc((100vw - 40px) / 11), 44px);
+}
+
+:root[data-theme="linen"] {
+  color-scheme: light;
+  --bg: #f5ecdc;
+  --panel: #fffaf0;
+  --text: #3a3027;
+  --muted: #6d5f50;
+  --line: #dccdb4;
+  --btn: #ffffff;
+  --btn-line: #b8a485;
+  --accent: #2c6fb0;
+  --select: #c26f1c;
+  --note: #9a4f12;
+  --target: #1b7a3e;
+  --playable: #2f8550;
+  --danger: #b3302a;
+  --won: #cfe5c0;
+  --won-line: #8db574;
+  --won-text: #28481d;
+  --open: #2c7a72;
+  --open-text: #ffffff;
+  --trap: #f6d3cd;
+  --trap-line: #cf8d84;
+  --trap-text: #7a1f18;
+  --stock: #a85f1a;
+  --slot: #eee3cf;
+  --slot-line: #8f7c5d;
+  --you: #1f5a96;
+  --room: #2b6a35;
+}
+:root[data-theme="sky"] {
+  color-scheme: light;
+  --bg: #e3eef6;
+  --panel: #ffffff;
+  --text: #20364a;
+  --muted: #4b6276;
+  --line: #bfd2e1;
+  --btn: #ffffff;
+  --btn-line: #8fabc0;
+  --accent: #2f6fad;
+  --select: #c26a14;
+  --note: #96500c;
+  --target: #17763d;
+  --playable: #2a8350;
+  --danger: #b02c2c;
+  --won: #c4e8cf;
+  --won-line: #7fbd94;
+  --won-text: #1b4a2e;
+  --open: #2f6fad;
+  --open-text: #ffffff;
+  --trap: #f8d5d3;
+  --trap-line: #cf8d8a;
+  --trap-text: #7a1d1d;
+  --stock: #a85f1a;
+  --slot: #d7e5ef;
+  --slot-line: #6d8aa0;
+  --you: #1f5a96;
+  --room: #23693a;
+}
+:root[data-theme="lavender"] {
   color-scheme: dark;
+  --bg: #565083;
+  --panel: #494373;
+  --text: #fbf7ff;
+  --muted: #d5cfee;
+  --line: #7c75ad;
+  --btn: #6a639c;
+  --btn-line: #938cc2;
+  --accent: #a9d0ff;
+  --select: #ffd34d;
+  --note: #ffd9a8;
+  --target: #a6ffc6;
+  --playable: #86dfa6;
+  --danger: #ffc4c4;
+  --won: #bfe6cf;
+  --won-line: #bfe6cf;
+  --won-text: #17402c;
+  --open: #ffc39b;
+  --open-text: #40230f;
+  --trap: #6e2f45;
+  --trap-line: #b0647c;
+  --trap-text: #ffdfe6;
+  --stock: #f0a868;
+  --slot: #494373;
+  --slot-line: #aba4d8;
+  --you: #d4e2ff;
+  --room: #c6f0d2;
 }
 
 * { box-sizing: border-box; }
@@ -35,18 +138,21 @@ body {
 button, input, select {
   font: inherit;
   color: inherit;
-  background: #26354a;
-  border: 1px solid #3a4d66;
+  background: var(--btn);
+  border: 1px solid var(--btn-line);
   border-radius: 8px;
   padding: 8px 10px;
   min-height: 40px;
 }
+input { background: var(--slot); }
+input::placeholder { color: var(--muted); opacity: 1; } /* the browser's own gray is lost on a color */
 button { cursor: pointer; }
-button:disabled { opacity: .4; cursor: default; }
+button:disabled { opacity: .55; cursor: default; }
+#connect-button, .actions [data-act="hint"] { background: var(--open); border-color: var(--open); color: var(--open-text); }
 button.small { min-height: 30px; padding: 4px 8px; font-size: 13px; }
-.actions button[aria-pressed="true"] { background: var(--won); border-color: var(--won); }
+.actions button[aria-pressed="true"] { background: var(--won); border-color: var(--won-line); color: var(--won-text); }
 
-header { background: var(--panel); padding: 8px 12px; border-bottom: 1px solid #263445; }
+header { background: var(--panel); padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 h1 { font-size: 18px; margin: 0; }
 #status { color: var(--muted); font-size: 13px; flex: 1; }
@@ -55,6 +161,10 @@ h1 { font-size: 18px; margin: 0; }
 #connect { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
 #connect input { flex: 1 1 140px; min-width: 0; }
 #connect .or { color: var(--muted); }
+/* The last rooms you joined, in a row of their own under the form. */
+#recent { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+#recent:empty { display: none; }
+#recent button { max-width: 100%; min-height: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 main { padding: 8px 12px 24px; display: grid; gap: 12px; }
 @media (min-width: 980px) {
@@ -69,11 +179,11 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 
 #summary { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
 #summary b { color: var(--text); }
-.chip { background: #223146; border-radius: 999px; padding: 1px 8px; }
-.chip.trap { background: #4a2328; color: #ffd0d0; }
+.chip { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.chip.trap { background: var(--trap); border-color: var(--trap-line); color: var(--trap-text); }
+.chip.trap b { color: inherit; }
 
 .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start; }
-.felt { background: var(--felt); border-radius: 12px; padding: 8px; }
 
 /* -- cards ---------------------------------------------------------------- */
 .card {
@@ -83,7 +193,7 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
   min-height: 0;
   border: 3px solid transparent;
   border-radius: 9px;
-  background: #2a3442;
+  background: var(--slot);
   display: grid;
   place-items: center;
   font-size: 12px;
@@ -94,11 +204,11 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
   -webkit-tap-highlight-color: transparent;
 }
 .card img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
-.card.empty { border: 2px dashed #4a5a6e; }
+.card.empty { border: 2px dashed var(--slot-line); }
 .card.playable { border-color: var(--playable); }
 /* Not by color alone: a mark in the corner of whatever fits or takes the card. */
 .card.playable::after, .card.target::after {
-  position: absolute; left: -4px; top: -6px; background: #000c; color: var(--target);
+  position: absolute; left: -4px; top: -6px; background: #000c; color: #7dffa6;
   border-radius: 999px; font-size: 11px; line-height: 1; padding: 2px 4px; content: "✓";
 }
 .card.target::after { content: "▼"; }
@@ -107,7 +217,7 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 .card.target { border-color: var(--target); box-shadow: 0 0 10px var(--target); }
 .card.selected { border-color: var(--select); transform: translateY(-6px); box-shadow: 0 0 10px var(--select); }
 .card.discard-ok { border-color: var(--accent); }
-.card.locked { background: #3a2226; border-color: #5a2a30; }
+.card.locked { background: var(--trap); border-color: var(--trap-line); color: var(--trap-text); }
 .card.hinted { animation: pulse 1s ease-in-out 3; }
 @keyframes pulse { 50% { box-shadow: 0 0 16px var(--select); } }
 .card .count { position: absolute; right: -4px; bottom: -6px; background: #000c; color: #fff;
@@ -120,7 +230,7 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 .pile .label b { color: var(--text); }
 .pile .under { font-size: 10px; color: var(--muted); min-height: 14px; max-width: var(--card-w);
                overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mine .stock .card:not(.empty):not(.playable) { border-color: #a0662a; }
+.mine .stock .card:not(.empty):not(.playable) { border-color: var(--stock); }
 .mine .stock .card.selected { border-color: var(--select); }
 .gap { width: 8px; }
 
@@ -139,12 +249,12 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 .pile .under { max-width: var(--pile-w); }
 
 #prompt { min-height: 2.8em; margin: 10px 0 2px; font-size: 14px; }
-#prompt .flash { color: var(--select); font-weight: 600; }
+#prompt .flash { color: var(--note); font-weight: 600; }
 #prompt .called { color: var(--muted); font-weight: 700; }
 /* Under the buttons, so a longer one can't push them out from under a finger,
    and two lines tall when empty, so the tables stay put too. */
 #recap { margin: 6px 0 0; min-height: 2.8em; font-size: 12.5px; color: var(--muted); }
-#prompt .hint { color: var(--select); font-weight: 600; }
+#prompt .hint { color: var(--note); font-weight: 600; }
 #prompt .win { color: var(--target); font-weight: 700; }
 #prompt .lose { color: var(--danger); font-weight: 700; }
 
@@ -158,9 +268,9 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 .tables button b { display: block; }
 .tables button small { display: block; font-size: 11px; white-space: nowrap; }
 .tables button small.marks { letter-spacing: .1em; }
-.tables .won { background: var(--won); border-color: var(--won); }
-.tables .open { background: var(--open); border-color: var(--open); }
-.tables .current { outline: 2px solid var(--select); }
+.tables .won { background: var(--won); border-color: var(--won-line); color: var(--won-text); }
+.tables .open { background: var(--open); border-color: var(--open); color: var(--open-text); }
+.tables .current { outline: 2px solid var(--text); outline-offset: 1px; }
 
 .store { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; font-size: 13px; }
 .store:empty { display: none; }
@@ -174,10 +284,10 @@ summary { cursor: pointer; font-weight: 600; }
 .log { max-height: 46vh; overflow-y: auto; font-size: 12.5px; margin-top: 6px;
        overscroll-behavior: contain; }
 @media (min-width: 980px) { .log { max-height: 70vh; } }
-.log div { padding: 1px 0; border-bottom: 1px solid #1f2b39; }
-.log .you { color: #cfe3ff; }
-.log .sys { color: var(--select); }
-.log .room { color: #b9e5c5; }
+.log div { padding: 1px 0; border-bottom: 1px solid var(--line); }
+.log .you { color: var(--you); }
+.log .sys { color: var(--note); }
+.log .room { color: var(--room); }
 #say { display: flex; gap: 6px; margin-top: 6px; }
 #say input { flex: 1; min-width: 0; min-height: 32px; }
 #help p { font-size: 13px; color: var(--muted); }
