@@ -57,20 +57,32 @@ FILLER_TO_SPARE = 3
 
 def keep_farming_checks_free(world: BoWorld, filler: int) -> None:
     """Exclude FARMING_CHECKS from holding required or useful items, if the
-    pool has the filler for it. Priority locations are left as asked."""
+    pool has the filler for it. Priority locations are left as asked, and so
+    is any check a plando names: Archipelago refuses to put a required item on
+    an excluded location, which stopped the whole generation."""
+    multiworld = world.multiworld
+    asked = set(world.options.priority_locations.value)
+    for player in multiworld.player_ids:  # another slot can plando into this one
+        for block in multiworld.worlds[player].options.plando_items.value:
+            asked.update([block.locations] if isinstance(block.locations, str) else block.locations)
     excluded = {loc.name for loc in world.get_locations()
                 if loc.name in world.options.exclude_locations.value}
     names = [n for n in FARMING_CHECKS
-             if n not in world.options.priority_locations.value and n not in excluded]
+             if n not in asked and n not in excluded]
     if filler < len(names) + len(excluded) + FILLER_TO_SPARE:
         return
     for name in names:
         world.get_location(name).progress_type = LocationProgressType.EXCLUDED
 
 
+def tracker_slot_data(world: BoWorld) -> dict | None:
+    """The real seed's slot data, when Universal Tracker is building this
+    world again. It rolls the yaml anew, so anything random comes from here."""
+    return getattr(world.multiworld, "re_gen_passthrough", {}).get(GAME_NAME)
+
+
 def choose_starting_tables(world: BoWorld) -> list[int]:
-    # Universal Tracker builds this world again from its slot data.
-    known = getattr(world.multiworld, "re_gen_passthrough", {}).get(GAME_NAME)
+    known = tracker_slot_data(world)
     if known:
         return list(known["starting_table_numbers"])
     from .rules import EASY_TABLES

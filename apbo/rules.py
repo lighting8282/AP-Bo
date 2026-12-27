@@ -33,9 +33,6 @@ WIN_POWER = {1: 0, 2: 0, 4: 0, 3: 2, 6: 2, 5: 4, 7: 4, 8: 4, 9: 6, 10: 6}
 #: Dominant asks for this much more on top.
 DOMINANT_EXTRA = 2
 
-#: The most power any location asks for. The pool must carry at least this.
-MAX_POWER_NEEDED = max(WIN_POWER.values()) + DOMINANT_EXTRA
-
 EASY_TABLES = frozenset(t for t, p in WIN_POWER.items() if p == 0)
 
 #: The long milestones: at the starting tables these took 10-23 games each,

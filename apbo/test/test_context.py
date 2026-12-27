@@ -295,7 +295,16 @@ class TestAReconnectSaysWhatItDid(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.notices, [])
         ctx.items_received += [SimpleNamespace(item=i) for i in (1, 1, 2, 3)]
         ctx.on_package("ReceivedItems", {"index": 2})
-        self.assertEqual(ctx.notices, ["Received: Bo Card x2.", "Received: Rival Wild."])
+        self.assertEqual(ctx.notices, ["Received: Bo Card x2.", "Received: AP Point.", "Received: Rival Wild."])
+
+    async def test_spending_a_filler_says_so(self) -> None:
+        ctx = self.play()
+        ctx.session.set_items(["Table 1 Unlocked", "Spare Wild", "Mulligan"])
+        ctx.session.start(1)
+        cmd = ctx.command_processor(ctx)
+        cmd("/mulligan")
+        cmd("/wild")
+        self.assertEqual(ctx.notices[-2:], ["You redraw your hand.", "You add a wild to your hand."])
 
     async def test_auto_stock_stays_on(self) -> None:
         ctx = self.play()

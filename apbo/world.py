@@ -46,6 +46,12 @@ class BoWorld(World):
         return TIERS[: int(self.options.checks_per_table)]
 
     def generate_early(self) -> None:
+        # A tracker rolls the yaml again: these decide which checks exist.
+        known = items.tracker_slot_data(self) or {}
+        for name in ("goal", "games_to_win", "checks_per_table", "store_slots"):
+            if name in known:
+                getattr(self.options, name).value = int(known[name])
+
         # The pool has to carry the most power any location will ask for, or
         # those locations are unreachable. Raise counts toward their caps
         # rather than fail, so every option combination generates.
@@ -65,7 +71,8 @@ class BoWorld(World):
         for name, option in POWER_OPTIONS.items():
             getattr(self.options, option).value = self.power[name]
 
-        # Trim the store until the required items fit the location count.
+        # Trim the store until the required items fit the location count. No
+        # combination of today's options needs it: a guard for tomorrow's.
         base = TABLE_COUNT * len(self.tiers) + len(MILESTONE_NAMES)
         required = (TABLE_COUNT - int(self.options.starting_tables)) + sum(self.power.values())
         slots = int(self.options.store_slots)

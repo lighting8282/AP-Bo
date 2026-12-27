@@ -74,6 +74,16 @@ class TestDefault(BoTestBase):
             self.multiworld.re_gen_passthrough = {GAME_NAME: seen}
             self.assertEqual(choose_starting_tables(self.world), tables)
 
+    def test_a_tracker_rebuilds_the_same_checks(self) -> None:
+        """The yaml may roll these at random, and a tracker rolls it again."""
+        seen = {**self.world.fill_slot_data(), "goal": 2, "games_to_win": 12, "checks_per_table": 3, "store_slots": 7}
+        self.multiworld.re_gen_passthrough = {GAME_NAME: seen}
+        self.world.generate_early()
+        for name, value in seen.items():
+            if name not in ("starting_table_numbers", "death_link"):
+                self.assertEqual(getattr(self.world.options, name).value, value, name)
+        self.assertEqual(self.world.tiers, ["Pile Completed", "Won", "Dominant"])
+
 
 class TestAPriorityLocationIsLeftAlone(BoTestBase):
     options = {"priority_locations": ["Games Won: 20"]}
@@ -81,6 +91,17 @@ class TestAPriorityLocationIsLeftAlone(BoTestBase):
     def test_it_can_still_hold_required_items(self) -> None:
         kept = [self.world.get_location(n).progress_type for n in FARMING_CHECKS]
         self.assertEqual(kept.count(LocationProgressType.EXCLUDED), 2)
+
+
+class TestAPlandoedLocationIsLeftAlone(BoTestBase):
+    options = {"plando_items": [{"item": "Stockpile Shrink", "location": "Games Won: 20", "force": True}]}
+
+    def test_the_item_fits_there(self) -> None:
+        kept = {n: self.world.get_location(n).progress_type for n in FARMING_CHECKS}
+        self.assertIsNot(kept.pop("Games Won: 20"), LocationProgressType.EXCLUDED)
+        self.assertEqual(set(kept.values()), {LocationProgressType.EXCLUDED})
+        shrink = self.get_items_by_name("Stockpile Shrink")[0]
+        self.assertTrue(self.world.get_location("Games Won: 20").can_fill(self.multiworld.state, shrink, False))
 
 
 class TestTooLittleFillerToSpare(BoTestBase):

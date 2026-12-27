@@ -3,7 +3,7 @@
 //
 // A move source is ["hand", index], ["stock", 0] or ["discard", pile].
 
-import { MAX_RANK, WILD, cardName, shuffledDeck } from "./cards.js?v=3916b8d0";
+import { MAX_RANK, WILD, cardName, shuffledDeck } from "./cards.js?v=3b32c296";
 
 export const BUILD_PILES = 4;
 export const MAX_DISCARD_PILES = 4;
@@ -160,7 +160,7 @@ export class Table {
     seat.cardsPlayed += 1;
     if (card === WILD) seat.wildsPlayed += 1;
     const shown = card === WILD ? `W as ${value}` : String(value);
-    const where = { hand: "hand", stock: "stockpile", discard: "a discard pile" }[kind];
+    const where = { hand: "hand", stock: "the stockpile", discard: "a discard pile" }[kind];
     this.log(`plays ${shown} from ${where} onto build pile ${build + 1}`);
     this.passes = 0;
 
@@ -211,7 +211,7 @@ export class Table {
     this.turns += 1;
     if (this.turns >= TURN_LIMIT) {
       this.state = STALLED;
-      this.log("-- the game is called: nobody can finish");
+      this.events.push({ seat: -1, text: "The game is called: nobody can finish." });
       return;
     }
     this.current = (this.current + 1) % this.seats.length;

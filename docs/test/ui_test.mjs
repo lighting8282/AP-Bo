@@ -161,6 +161,7 @@ await import("../src/ui.js");
 {
   const at = (id) => document.getElementById(id);
   ok(at("url").value === "last:1" && at("slot").value === "Last", `filled in on load: ${at("slot").value} @ ${at("url").value}`);
+  ok(at("board").hidden && at("prompt").textContent.startsWith("Connect to your"), "an empty board is on the front page");
   ok(at("recent").elements.length === 2, "the recent rooms are not offered on load");
   ok(at("header").className === "front", "the big header is not up on arrival");
 
@@ -182,7 +183,7 @@ await import("../src/ui.js");
 // Every scheme sets the same colors, is on the menu, and can be read.
 {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  const menu = [...html.match(/<select id="colors">[^]*?<\/select>/)[0].matchAll(/value="(\w+)"/g)].map((m) => m[1]);
+  const menu = [...html.match(/<select id="colors"[^>]*>[^]*?<\/select>/)[0].matchAll(/value="(\w+)"/g)].map((m) => m[1]);
   ok(menu.join() === "garden,linen,sky,lavender" && Object.keys(themes).join() === menu.join(),
     `menu ${menu}, stylesheet ${Object.keys(themes)}`);
   const light = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -202,6 +203,9 @@ await import("../src/ui.js");
         .filter(([, c]) => !(c >= least)).map(([pair, c]) => `${pair} ${c.toFixed(2)}`);
       ok(poor.length === 0, `${name}, under ${least}:1: ${poor.join(", ")}`);
     }
+    // The stockpile always has a ring: it must not pass for a selected card.
+    const apart = contrast(colors.select, colors.stock);
+    ok(apart >= 1.35, `${name}: selected and stockpile are ${apart.toFixed(2)}:1`);
   }
 }
 
@@ -318,6 +322,8 @@ const prompt = () => $("prompt").textContent;
   pile().click();
   pile().click();
   ok(prompt().split("Select a hand card").length === 2, `the same message piled up: ${prompt()}`);
+  $("builds").elements[0].elements[1].click();
+  ok(prompt() === "Select a card first, then the build pile to play it on.", `two refusals ran together: ${prompt()}`);
   key("Escape");
   ok(prompt().startsWith("Your turn."), `Esc left the message up: ${prompt()}`);
   key("s");
@@ -326,8 +332,38 @@ const prompt = () => $("prompt").textContent;
   key("Escape");
 }
 
+// -- the wrong pile keeps the card, and what you did is said ------------------------
+{
+  const { table } = page.session;
+  const me = table.seats[0];
+  me.hand[0] = 9;
+  page.onUpdate();
+  $("hand").elements[0].click();
+  $("builds").elements[0].elements[1].click();
+  ok(prompt() === "Build pile 1 needs a 1, not a 9.", `the wrong build pile said: ${prompt()}`);
+  ok($("hand").elements[0].attributes["aria-pressed"] === "true", "the wrong build pile dropped the card");
+  key("Escape");
+  ok(prompt().includes("First to empty their stockpile wins."), `the aim is not said on turn 1: ${prompt()}`);
+  page.session.setItems([...Array(10).keys()].map((n) => `Table ${n + 1} Unlocked`).concat("Spare Wild", "Mulligan"));
+  page.session.syncReserve();
+  tableButtons()[0].click(); // a Mulligan is only for the first move
+  action("mulligan").click();
+  ok(prompt() === "You redraw your hand.", `a Mulligan said: ${prompt()}`);
+  action("wild").click();
+  const last = $("hand").elements.at(-1).attributes["aria-label"];
+  ok(prompt() === "You add a wild to your hand." && last.includes("wild") && last.includes("just drawn"),
+    `a Spare Wild said: ${prompt()} ${last}`);
+  key("Escape");
+}
+
 // -- keys ---------------------------------------------------------------------------
 {
+  key("d");
+  $("hand").elements[0].click(); // the mouse instead
+  ok(!prompt().includes("Press 1-4"), "a click left D waiting");
+  key("2");
+  ok($("hand").elements[1].attributes["aria-pressed"] === "true", "D, a click, then 2 did not pick hand card 2");
+  key("Escape");
   const label = () => $("hand").elements[0].attributes["aria-pressed"];
   key("1", { shiftKey: true, code: "Digit1" }); // AZERTY: Shift types the digit
   ok(label() === "true", "Shift+1 on an AZERTY keyboard did not pick hand card 1");
@@ -355,6 +391,8 @@ const prompt = () => $("prompt").textContent;
     document.activeElement = documentNode; // a browser drops a disabled button's focus
     await sleep(200);
     ok(page.session.gameOver || document.activeElement === action("auto"), "Auto turn lost the keyboard's place");
+    ok(/^You (played|discarded|passed)/.test($("recap").textContent) && $("recap").textContent.includes("CPU 1"),
+      `the recap leaves out what Auto turn played for you: ${$("recap").textContent}`);
   }
   $("speed").value = "0";
 }
@@ -384,6 +422,7 @@ const prompt = () => $("prompt").textContent;
     login: () => Promise.reject(refusal),
   });
   $("edit-connection").click();
+  ok($("cancel-edit").hidden === false, "no Cancel on the form");
   $("url").value = "localhost:38281";
   $("slot").value = "Bob";
   $("connect").dispatch("submit");
@@ -400,7 +439,7 @@ const prompt = () => $("prompt").textContent;
 
 // -- one click back to a recent room, and the last one filled in ------------------------------
 {
-  const recent = () => $("recent").elements;
+  const recent = () => $("recent").elements.map((room) => room.elements[0]);
   const texts = () => recent().map((b) => b.textContent).join(", ");
   ok(recent().length === 0, `a failed connect was remembered as a room: ${texts()}`);
   const tried = [];
@@ -422,24 +461,53 @@ const prompt = () => $("prompt").textContent;
     $("connect").dispatch("submit");
     await sleep(5);
   };
+  // The room you are in is not offered; every other one is.
+  const saved = () => JSON.parse(store.get("apbo_recent_rooms")).map((r) => `${r.slot} @ ${r.server}`).join(", ");
   for (const [server, slot] of [["a:1", "Ann"], ["b:2", "Ben"], ["c:3", "Cat"], ["b:2", "Ben"], ["d:4", "Dee"]]) {
     await join(server, slot, "secret");
   }
-  ok(texts() === "Dee @ d:4, Ben @ b:2, Cat @ c:3", `the last three rooms, newest first: ${texts()}`);
+  ok(saved() === "Dee @ d:4, Ben @ b:2, Cat @ c:3", `the last three rooms, newest first: ${saved()}`);
+  ok(texts() === "Ben @ b:2, Cat @ c:3", `offered while in Dee's room: ${texts()}`);
   ok(![...store.values()].some((v) => v.includes("secret")), "a password was stored");
   tried.length = 0;
-  recent()[2].click();
+  recent()[1].click();
   ok(recent().every((b) => b.disabled), "a second room could be clicked while connecting");
   await sleep(5);
   ok(tried.length === 1 && tried[0].join() === "ws://c:3,Cat,", `one click did not connect, or sent another room's password: ${tried}`);
-  ok($("status").textContent === "connected as Cat" && texts().startsWith("Cat @ c:3"), `after the click: ${$("status").textContent}, ${texts()}`);
+  ok($("status").textContent === "connected as Cat" && saved().startsWith("Cat @ c:3"), `after the click: ${$("status").textContent}, ${saved()}`);
   answer = () => Promise.reject(Object.assign(new Error("no"), { errors: ["InvalidPassword"] }));
   $("edit-connection").click();
   recent()[1].click();
   await sleep(5);
   ok($("status").textContent === "This room needs a password." && document.activeElement === $("password"),
     `a room with a password: ${$("status").textContent}`);
-  ok(texts().startsWith("Cat @ c:3"), `a refused room was moved to the front: ${texts()}`);
+  ok(saved().startsWith("Cat @ c:3"), `a refused room was moved to the front: ${saved()}`);
+  $("recent").elements[0].elements[1].click();
+  ok(saved() === "Cat @ c:3, Ben @ b:2" && texts() === "Ben @ b:2", `taking a room off the list left: ${saved()}`);
+
+  // Cancel, or Just play, while a room is slow to answer.
+  const answers = [];
+  answer = () => new Promise((resolve) => { answers.push(resolve); });
+  const connecting = () => $("status").textContent === "connecting...";
+  page.session.setItems(["Table 1 Unlocked"]);
+  await join("slow:1", "Slow");
+  ok(connecting() && $("connect-button").disabled && tableButtons()[0].disabled, "a new game could be started while connecting");
+  $("cancel-edit").click();
+  ok(!connecting() && !$("connect-button").disabled && !tableButtons()[0].disabled, "Cancel left the page waiting");
+  answers.pop()({});
+  await sleep(5);
+  ok($("status").textContent === "connected as Cat" && !saved().includes("Slow"), "a cancelled room took over when it answered");
+  $("edit-connection").click();
+  await join("slow:1", "Slow");
+  $("free-play").click();
+  ok(!$("connect-button").disabled, "Connect stayed grey after Just play");
+  await join("slow:2", "Slower");
+  answers.shift()({}); // the abandoned one answers first
+  await sleep(5);
+  ok(connecting() && $("connect-button").disabled, "an abandoned connect ended the one after it");
+  answers.shift()({});
+  await sleep(5);
+  ok($("status").textContent === "connected as Slower", `the second connect: ${$("status").textContent}`);
   store.set("apbo_recent_rooms", '[1, {"server": 5}, {"server": "ok:1", "slot": "Ok"}]');
   page.onUpdate();
   ok(texts() === "Ok @ ok:1", `junk in storage: ${texts()}`);
@@ -463,6 +531,13 @@ ok(!$("actions").hidden && !$("summary").hidden,
   "a drop hid the action buttons: a phone had no way to pass, undo or forfeit");
 ok(!$("connect").hidden, "a drop did not offer the connect form");
 ok(!action("auto").disabled, "Auto turn is greyed after a drop");
+key("Escape");
+ok(prompt().startsWith("Disconnected: play doesn't count. Your turn."), `the next tap hid that you are disconnected: ${prompt()}`);
+page.connectError = "Could not connect: no.";
+page.onUpdate();
+ok($("status").textContent === "Could not connect: no. You're still disconnected: play doesn't count.",
+  `a failed reconnect: ${$("status").textContent}`);
+page.connectError = "";
 {
   let asked = "";
   globalThis.window.confirm = (text) => { asked = text; return false; };
@@ -472,6 +547,21 @@ ok(!action("auto").disabled, "Auto turn is greyed after a drop");
 }
 page.offline = true;
 page.disconnected = false;
+
+// -- a new game comes into view, and How to play opens -----------------------------------
+{
+  let seen = 0;
+  $("opponents").scrollIntoView = () => { seen += 1; };
+  $("opponents").getBoundingClientRect = () => ({ top: 100 });
+  globalThis.window.innerHeight = 800;
+  tableButtons()[0].click();
+  ok(seen === 0, "a board in full view was scrolled");
+  $("opponents").getBoundingClientRect = () => ({ top: -240 });
+  tableButtons()[0].click();
+  ok(seen === 1, "a new game was left above the screen");
+  $("open-help").click();
+  ok($("help").open === true, "How to play did not open");
+}
 
 action("forfeit").click();
 await sleep(20);

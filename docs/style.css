@@ -59,7 +59,7 @@
   --trap: #f6d3cd;
   --trap-line: #cf8d84;
   --trap-text: #7a1f18;
-  --stock: #a85f1a;
+  --stock: #6e4a22;
   --slot: #eee3cf;
   --slot-line: #8f7c5d;
   --you: #1f5a96;
@@ -88,7 +88,7 @@
   --trap: #f8d5d3;
   --trap-line: #cf8d8a;
   --trap-text: #7a1d1d;
-  --stock: #a85f1a;
+  --stock: #6e4a22;
   --slot: #d7e5ef;
   --slot-line: #6d8aa0;
   --you: #1f5a96;
@@ -125,6 +125,9 @@
 }
 
 * { box-sizing: border-box; }
+/* ui.js brings the board into view itself; the browser holding on to the
+   button under a growing board scrolled the opponents off the top. */
+html { overflow-anchor: none; }
 [hidden] { display: none !important; }
 
 body {
@@ -149,6 +152,10 @@ input::placeholder { color: var(--muted); opacity: 1; } /* the browser's own gra
 button { cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
 #connect-button, .actions [data-act="hint"] { background: var(--open); border-color: var(--open); color: var(--open-text); }
+/* A ring of our own: the browser's is lost on some of the colors. The second
+   line is for controls that already have an outline. */
+:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+.card.new:focus-visible, .tables .current:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 button.small { min-height: 30px; padding: 4px 8px; font-size: 13px; }
 .actions button[aria-pressed="true"] { background: var(--won); border-color: var(--won-line); color: var(--won-text); }
 
@@ -169,14 +176,38 @@ h1 { font-size: 18px; margin: 0; }
 #connect .offer { flex-basis: 100%; text-align: center; color: var(--muted); font-size: 13px; }
 #connect .offer button { min-height: 36px; margin-left: 4px; color: var(--text); }
 /* The last rooms you joined, in a row of their own under the form. */
-#recent { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+#recent { flex-basis: 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 #recent:empty { display: none; }
-#recent button { max-width: 100%; min-height: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#recent .room { display: flex; max-width: 100%; }
+#recent button { min-width: 0; min-height: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                 border-radius: 8px 0 0 8px; }
+#recent .forget { flex: none; width: 36px; border-left: 0; border-radius: 0 8px 8px 0; color: var(--muted); }
+
+/* How to play and Colors: in full on the front page and a wide screen, an icon
+   each on a phone once there is a game, to keep the header to one line. */
+.tools { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.tools button { color: var(--text); }
+.tools .short { display: none; }
+.colors { display: flex; align-items: center; gap: 6px; position: relative; }
+.colors select { min-height: 30px; padding: 2px 6px; color: var(--text); }
+@media (max-width: 639px) {
+  header:not(.front) .tools .long { display: none; }
+  header:not(.front) .tools .short { display: inline; }
+  header:not(.front) .tools button, header:not(.front) .colors {
+    justify-content: center; width: 36px; min-height: 36px; padding: 0; font-size: 15px; font-weight: 700;
+    background: var(--btn); border: 1px solid var(--btn-line); border-radius: 8px; }
+  header:not(.front) .colors select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+  header:not(.front) .colors:focus-within { outline: 3px solid var(--text); outline-offset: 2px; }
+}
 
 /* Before you play, the header is the front door: the logo large, and the way in
    under it. ui.js drops this once there is a game to make room for. */
-header.front { padding: 20px 12px 16px; }
-.front .bar { flex-direction: column; gap: 6px; text-align: center; }
+header.front { padding: 20px 12px 16px; display: flex; flex-direction: column; align-items: center;
+               gap: 6px; text-align: center; }
+.front .bar { display: contents; }
+.front .tools { order: 1; gap: 14px; margin-top: 10px; }
+.front .tools button { min-height: 36px; }
+.front #connect { width: 100%; }
 .front .brand { flex-direction: column; gap: 6px; }
 .front .brand img { width: 112px; height: 112px; }
 .front h1 { font-size: 30px; line-height: 1.1; }
@@ -248,8 +279,7 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 .pile .label b { color: var(--text); }
 .pile .under { font-size: 10px; color: var(--muted); min-height: 14px; max-width: var(--card-w);
                overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mine .stock .card:not(.empty):not(.playable) { border-color: var(--stock); }
-.mine .stock .card.selected { border-color: var(--select); }
+.mine .stock .card:not(.empty, .playable, .selected) { border-color: var(--stock); }
 .gap { width: 8px; }
 
 /* One compact line per opponent on a phone, a grid of them on a wide screen. */
@@ -314,6 +344,9 @@ summary { cursor: pointer; font-weight: 600; }
 @media (max-width: 359px) {
   .gap { display: none; }
   .pile .label { font-size: 10px; }
+  /* The logo says the name: room for the buttons on the same line. */
+  header:not(.front) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  header:not(.front) .bar { gap: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

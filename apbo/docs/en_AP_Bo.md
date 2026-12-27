@@ -30,7 +30,8 @@ The deck has 162 cards: 12 each of 1-12, plus 18 wild Bo cards.
     on your own PC needs the desktop client or a locally served copy of the page.
   - It shares its save with the desktop client, so you can switch between them on one slot.
   - It fills in the last server and slot you joined, and has a button for each of the last three rooms
-    you joined: one click reconnects. Passwords are never saved.
+    you joined: one click reconnects, and the ✕ beside it takes the room off the list. Passwords are never
+    saved, so a room that has one asks for it again.
 
 ## Tables
 
@@ -111,10 +112,11 @@ There are 10 tables. `checks_per_table` sets how many of these each table has, i
 
 ### Milestones
 
-There are 20 of these checks, counted across all tables. In logic, the higher ones (Games Won 12+, Stockpile
+There are 20 milestone checks, counted across all tables. In logic, the higher ones (Games Won 12+, Stockpile
 Cards Played 150+ and Build Piles Completed 15+) need 2 power or a table you didn't start with;
 the rest need nothing. Games Won 16 and 20 and Stockpile Cards Played 200 take the longest, so they
-hold only filler and traps whenever the item pool has enough of those to spare.
+hold only filler and traps whenever the item pool has enough of those to spare. A check you name in
+`priority_locations` or an item plando is left open for anything.
 
 - **Games Won:** 1, 2, 3, 5, 8, 12, 16, 20
 - **Stockpile Cards Played:** 10, 25, 50, 100, 150, 200
@@ -177,7 +179,7 @@ death does not send one back.
 
 ## Client features
 
-Both the desktop client and the web client have these.
+Both the desktop client and the web client have these, except where noted.
 
 ### Playing
 
@@ -196,7 +198,7 @@ Both the desktop client and the web client have these.
   you have done there (a dot for one not done yet).
 - The log shows every opponent move. The web client's log also shows items sent and received in the room.
 - The web client has four color schemes: Garden felt, Warm linen, Clear sky and Lavender dusk.
-  Switch with **Colors** under the tables at any time, even mid-game. Your browser remembers it.
+  Switch with **Colors** at the top of the page (🎨 on a phone) at any time, even mid-game. Your browser remembers it.
 - Your stats are saved on the Archipelago server, so they carry over between sessions and
   between the desktop and web clients.
 
@@ -241,7 +243,7 @@ No. It's sent the moment you finish a build pile, even if you lose that game.
 
 **A table is in logic but I keep losing. Is something wrong?**
 No. In logic means the table can be won with the power you have, not that every game is won.
-Tables 9 and 10 are the hardest: even with every power item, expect to lose about one game in five.
+Tables 7, 9 and 10 are the hardest: even with every power item, expect to lose about one game in five.
 Each try is a fresh deal, so keep playing.
 
 **Which items make me stronger?**

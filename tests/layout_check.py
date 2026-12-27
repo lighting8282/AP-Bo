@@ -125,6 +125,20 @@ for name, size in (("800x600", (788, 475)), ("1024x768", (1010, 640)), ("1280x72
     for part in ("opponents", "builds", "mine", "hand", "actions"):
         cards = [c for c in getattr(view, part).children if type(c) is not gm.Widget]
         check(max(c.right for c in cards) <= view.board.right + 1, f"{name}: {part} runs over the side")
+    for box in view.opponents.children:
+        if type(box) is not gm.Widget:
+            name_line = box.children[-1]
+            check(name_line.texture_size[0] <= box.width, f"{name}: {name_line.text!r} is wider than its cards")
+    for many in (3, 60):
+        ctx.feed[:] = [f"LINE{i:02d} CPU 1 plays 3 from the stockpile onto build pile 1" for i in range(many)]
+        draw()
+        feed, box = view.feed, view.feed_scroll
+        top, bottom = (feed.to_window(0, y)[1] for y in (feed.top, feed.y))
+        low, high = box.to_window(0, box.y)[1], box.to_window(0, box.top)[1]
+        check(low - 1 <= bottom and f"LINE{many - 1}" in feed.text.replace("LINE0", "LINE"),
+              f"{name}: the newest of {many} log lines is cut off")
+        check(feed.height > box.height or abs(top - high) <= 1, f"{name}: a short log does not start at the top")
+        check(feed.height <= box.height or abs(bottom - low) <= 1, f"{name}: a long log is not at its newest line")
     ctx.disconnected = True  # the longest news line there is
     ctx.notices[:] = ["You take back your last play."]
     draw()
@@ -151,8 +165,8 @@ view.manager.commandprocessor = lambda command: ran.append(command)
 view.manager.screens = types.SimpleNamespace(current_tab=types.SimpleNamespace(content=view))
 
 
-def press(char, modifiers=()):
-    handled = view._on_key(None, ord(char) if len(char) == 1 else 27, 0, char, list(modifiers))
+def press(char, modifiers=(), scancode=0):
+    handled = view._on_key(None, ord(char) if len(char) == 1 else 27, scancode, char, list(modifiers))
     settle()
     return handled
 
@@ -175,6 +189,40 @@ for what, press_it in (("click", lambda: click(view, view.hand.children[-1].chil
     check(view.selected == ("hand", 0), f"a {what} selects the card")
     press_it()
     check(view.selected is None and not ran, f"a second {what} only deselects it: {view.selected}, {ran}")
+# A French keyboard types "&" on the 1 key and "\u00b2" beside it.
+press("&", scancode=30)
+check(view.selected == ("hand", 0), "the 1 key on a French keyboard selects nothing")
+press("\u00b2", scancode=53)
+press("&", ["shift"], scancode=30)
+check(ran == ["/discard 1 1"], f"Shift and the 1 key on a French keyboard: {ran}")
+ran.clear()
+view.selected = None
+draw()
+# B or D, then the mouse instead: the next number is a hand card again.
+press("d")
+click(view, view.hand.children[-1].children[0])
+check("Press 1-4" not in view.status.text, "a click left D waiting")
+press("2")
+check(view.selected == ("hand", 1) and not ran, f"D, a click, then 2: {view.selected}, {ran}")
+press("2")
+# A click that can do nothing says why, and the wrong pile keeps the card.
+build = lambda i: list(reversed(view.builds.children))[i].children[0].children[0]
+click(view, build(0))
+check("Select a card first" in view.news.text, f"a build pile with nothing selected: {view.news.text!r}")
+click(view, list(reversed(view.mine.children))[2].children[0].children[0])
+check("Select a hand card first" in view.news.text, f"an empty discard pile: {view.news.text!r}")
+s.table.seats[0].hand[1] = 9
+draw()
+press("2")
+check(not view.news.text, f"old news after picking a card: {view.news.text!r}")
+click(view, build(0))
+check(view.selected == ("hand", 1) and ran == ["/p h2 1"], f"the wrong build pile dropped the card: {view.selected}, {ran}")
+ran.clear()
+marks = lambda row: [f.mark for c in reversed(row.children) for f in (c, *getattr(c, "children", ())) if isinstance(f, gm.Framed)]
+check("fits" in marks(view.hand) and "target" not in marks(view.builds), f"marks: {marks(view.hand)}, {marks(view.builds)}")
+press("1")
+check(marks(view.builds) == ["target"] * 4, f"a wild has no arrow on every pile: {marks(view.builds)}")
+press("1")
 press("1")
 click(view, list(reversed(view.builds.children))[2].children[0].children[0])
 check(ran == ["/p h1 3"], f"the pile that was clicked gets the card: {ran}")

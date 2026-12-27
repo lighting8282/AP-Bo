@@ -8,11 +8,11 @@ import {
   SHRINK_STEP, BO_CARD, BO_CARD_POWER_CAP, SPARE_WILD, STACKED_STOCK, STACK_STEP, STOCK_PLAYED_MILESTONES,
   MAX_STORE_SLOTS, STOCK_SHRINK, STORE_PRICES, TABLES, TABLE_COUNT, TIERS, gamesWonName, pilesName,
   stockPlayedName, storeGate, storeLocationName, tableLocationName, tableUnlock,
-} from "./data.js?v=3916b8d0";
-import { WILD } from "./cards.js?v=3916b8d0";
-import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=3916b8d0";
-import { FORFEITED, PLAYING, Seat, Table } from "./engine.js?v=3916b8d0";
-import { Rng } from "./rng.js?v=3916b8d0";
+} from "./data.js?v=3b32c296";
+import { WILD } from "./cards.js?v=3b32c296";
+import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=3b32c296";
+import { FORFEITED, PLAYING, Seat, Table } from "./engine.js?v=3b32c296";
+import { Rng } from "./rng.js?v=3b32c296";
 
 export const PAYLOAD_VERSION = 1;
 export const HUMAN = 0;
@@ -105,7 +105,7 @@ export function resultText(r) {
   }
   if (r.won) {
     return `You won at Table ${r.table} in ${r.turns} ${r.turns === 1 ? "turn" : "turns"}`
-      + `${r.dominant ? " -- dominant!" : "."}`;
+      + `${r.dominant ? " -- dominant! Every opponent still held at least a third of their stockpile." : "."}`;
   }
   if (r.winner) {
     return `${r.winner} won Table ${r.table}; you had ${r.stockLeft} stockpile `
@@ -199,6 +199,17 @@ export class BoSession {
       return `Costs ${STORE_PRICES[slot - 1]}; you have ${this.pointsLeft} unspent.`;
     }
     return null;
+  }
+
+  /** Which store slots the newest AP Points opened, to say with them. */
+  openedText(pointsBefore) {
+    const slots = [];
+    for (let n = 1; n <= this.storeSlots; n += 1) {
+      if (pointsBefore < storeGate(n) && storeGate(n) <= this.points) slots.push(String(n));
+    }
+    if (!slots.length) return "";
+    const last = slots.pop();
+    return slots.length ? ` Store slots ${slots.join(", ")} and ${last} are open.` : ` Store slot ${last} is open.`;
   }
 
   buy(slot) {
@@ -382,7 +393,7 @@ export class BoSession {
     // The deck ran dry: there is nothing to discard ("Discard your undefined").
     if (!table.seat.hand.length) {
       const instead = this.pending(SPARE_WILD)
-        ? "Use a Spare Wild (/wild), or Auto turn (/auto) to pass." : "Use Auto turn (/auto) to pass.";
+        ? "Use a Spare Wild, or press Auto turn to pass." : "Press Auto turn to pass.";
       const legal = table.legalPlays();
       if (legal.length) {
         const [[kind, value], build] = legal[0];

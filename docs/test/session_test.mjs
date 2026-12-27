@@ -95,12 +95,15 @@ fx.results.forEach((r, i) => {
 
 // What each client says for the same event, refusal or dry hand.
 for (const [event, text] of fx.words.events) same(youText(event), text, `event "${event}"`);
+// The desktop client names its commands; the page has only the buttons.
+const onPage = (text) => text.replace("Use a Spare Wild (/wild), or Auto turn (/auto) to pass.",
+  "Use a Spare Wild, or press Auto turn to pass.").replace("Use Auto turn (/auto) to pass.", "Press Auto turn to pass.");
 for (const h of fx.words.hints) {
   const s = new BoSession({});
   s.setItems(["Table 1 Unlocked", ...(h.spare ? ["Spare Wild"] : [])]);
   const [me] = s.start(1).seats;
   [me.hand, me.stock, me.discards] = [[], h.stock, [[], [], [], []]];
-  same(s.hint().text, h.text, `dry hint with ${h.spare} Spare Wilds on a ${h.stock}`);
+  same(s.hint().text, onPage(h.text), `dry hint with ${h.spare} Spare Wilds on a ${h.stock}`);
 }
 {
   const s = new BoSession({ store_slots: 8 });
@@ -141,6 +144,17 @@ for (const h of fx.words.hints) {
 }
 
 {
+  // What new AP Points opened, said the way context.py's test expects.
+  const s = new BoSession({ store_slots: 8 });
+  const said = (had, have) => {
+    s.setItems(Array(have).fill("AP Point"));
+    return s.openedText(had);
+  };
+  same([said(0, 1), said(0, 3), said(4, 5), said(4, 6)], [" Store slot 1 is open.",
+    " Store slots 1, 2 and 3 are open.", "", " Store slot 5 is open."], "store slots opened");
+}
+
+{
   // A dry deck and an empty hand, but a wild on a discard pile still fits.
   const s = new BoSession({});
   s.setItems(["Table 1 Unlocked"]);
@@ -154,7 +168,7 @@ for (const h of fx.words.hints) {
   t.drawPile = [];
   t.setAside = [];
   same(s.hint().text, "Nothing worth playing (you could still play the top of discard pile 1 onto build pile 1). "
-    + "Use Auto turn (/auto) to pass.", "hint names a legal play it would not make");
+    + "Press Auto turn to pass.", "hint names a legal play it would not make");
 }
 
 {
@@ -167,7 +181,7 @@ for (const h of fx.words.hints) {
   t.seat.discards = t.seat.discards.map(() => []);
   t.drawPile = [];
   t.setAside = [];
-  same(s.hint().text, "You have no cards to discard and nothing to play. Use Auto turn (/auto) to pass.", "hint with an empty hand");
+  same(s.hint().text, "You have no cards to discard and nothing to play. Press Auto turn to pass.", "hint with an empty hand");
 }
 
 for (const f of failures.slice(0, 10)) console.log(`FAIL ${f}`);

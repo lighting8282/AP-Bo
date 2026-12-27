@@ -181,7 +181,7 @@ class Table:
         if card == WILD:
             seat.wilds_played += 1
         shown = f"W as {value}" if card == WILD else str(value)
-        where = {"hand": "hand", "stock": "stockpile", "discard": "a discard pile"}[kind]
+        where = {"hand": "hand", "stock": "the stockpile", "discard": "a discard pile"}[kind]
         self._log(f"plays {shown} from {where} onto build pile {build + 1}")
         self.passes = 0
 
@@ -234,7 +234,7 @@ class Table:
         self.turns += 1
         if self.turns >= TURN_LIMIT:
             self.state = State.STALLED
-            self._log("-- the game is called: nobody can finish")
+            self.events.append(Event(-1, "The game is called: nobody can finish."))
             return
         self.current = (self.current + 1) % len(self.seats)
         self._start_turn()

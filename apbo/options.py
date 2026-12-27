@@ -107,8 +107,7 @@ class TrapChance(Range):
 
 
 class StoreSlots(Range):
-    """How many checks the store sells for AP Points. 0 turns it off. The
-    generator may lower this if the required items don't fit."""
+    """How many checks the store sells for AP Points. 0 turns it off."""
     display_name = "Store Slots"
     range_start = 0
     range_end = MAX_STORE_SLOTS

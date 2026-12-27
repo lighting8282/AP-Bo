@@ -195,6 +195,15 @@ class TestSession(unittest.TestCase):
         self.assertEqual(s.hint(), "Nothing worth playing (you could still play the top of discard "
                                    "pile 1 onto build pile 1). Use Auto turn (/auto) to pass.")
 
+    def test_ap_points_say_which_slots_they_opened(self) -> None:
+        s = BoSession({"store_slots": 8})
+        said = []
+        for had, have in ((0, 1), (0, 3), (4, 5), (4, 6)):
+            s.set_items(["AP Point"] * have)
+            said.append(s.opened_text(had))
+        self.assertEqual(said, [" Store slot 1 is open.", " Store slots 1, 2 and 3 are open.",
+                                "", " Store slot 5 is open."])
+
     def test_a_dry_hint_names_the_spare_wild(self) -> None:
         s = session()
         s.set_items(["Table 1 Unlocked", "Spare Wild"])

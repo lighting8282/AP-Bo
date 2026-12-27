@@ -6,28 +6,39 @@
 <meta name="theme-color" id="theme-color" content="#245846">
 <meta name="description" content="AP Bo for Archipelago, in the browser. Connect to a multiworld room or just play.">
 <title>AP Bo</title>
-<link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=3916b8d0">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=3b32c296">
 <script>
   // Before the first paint, so the page never flashes another color scheme.
   try { document.documentElement.dataset.theme = localStorage.getItem("apbo_colors") || "garden"; } catch { /* fine */ }
 </script>
-<link rel="stylesheet" href="style.css?v=3916b8d0">
+<link rel="stylesheet" href="style.css?v=3b32c296">
 </head>
 <body>
 <header id="header" class="front">
   <div class="bar">
     <div class="brand">
-      <img src="assets/logo.svg?v=3916b8d0" alt="" width="30" height="30">
+      <img src="assets/logo.svg?v=3b32c296" alt="" width="30" height="30">
       <h1>AP Bo</h1>
     </div>
-    <span class="tagline">A card game for <a href="https://archipelago.gg" target="_blank" rel="noopener">Archipelago</a></span>
+    <span class="tagline">Empty your stockpile before the computer does.<br>A card game for <a href="https://archipelago.gg" target="_blank" rel="noopener">Archipelago</a></span>
     <span id="status" role="status">not connected</span>
+    <span class="tools">
+      <button type="button" id="open-help" class="small" aria-label="How to play" title="How to play"><span class="long">How to play</span><span class="short" aria-hidden="true">?</span></button>
+      <label class="colors" title="Colors"><span class="long">Colors</span><span class="short" aria-hidden="true">🎨</span>
+        <select id="colors" aria-label="Colors">
+          <option value="garden" selected>Garden felt</option>
+          <option value="linen">Warm linen</option>
+          <option value="sky">Clear sky</option>
+          <option value="lavender">Lavender dusk</option>
+        </select>
+      </label>
+    </span>
     <button type="button" id="edit-connection" class="small" hidden title="Change the room, or switch to free play">Connection…</button>
   </div>
   <form id="connect" autocomplete="off">
     <input id="url" value="archipelago.gg:38281" aria-label="Server address" inputmode="url">
     <input id="slot" placeholder="Slot name" aria-label="Slot name">
-    <input id="password" type="password" placeholder="Password" aria-label="Password">
+    <input id="password" type="password" placeholder="Password (if any)" aria-label="Password, if the room has one">
     <button type="submit" id="connect-button">Connect</button>
     <button type="button" id="cancel-edit" hidden>Cancel</button>
     <div id="recent" role="group" aria-label="Recent rooms"></div>
@@ -38,6 +49,7 @@
 <main>
   <section id="game" aria-label="Table">
     <div id="summary"></div>
+    <div id="board">
     <div id="opponents" class="opponents"></div>
 
     <h2>Build piles <small id="pile-info"></small></h2>
@@ -48,6 +60,7 @@
 
     <h2>Your hand <small>tap a card, then the pile to play it on</small></h2>
     <div id="hand" class="row hand"></div>
+    </div>
 
     <p id="prompt" aria-live="polite"></p>
     <div id="actions" class="actions">
@@ -58,12 +71,13 @@
       <button type="button" data-act="mulligan" title="Redraw your opening hand, before your first move. Mulligans are items from the room.">Mulligan</button>
       <button type="button" data-act="wild" title="Add a wild to your hand, any time on your turn. Spare Wilds are items from the room.">Spare Wild</button>
       <button type="button" data-act="autostock" aria-pressed="false" title="Play your stockpile card by itself whenever a number fits. Wilds still wait for you.">Auto-stock</button>
-      <button type="button" data-act="forfeit" title="Give up this game. It counts as a loss.">Forfeit</button>
+      <button type="button" data-act="forfeit" title="Give up this game. It counts as a loss while you're connected or in free play.">Forfeit</button>
     </div>
     <p id="recap" aria-live="polite"></p>
 
     <h2>Tables <small id="tables-legend">P pile · W won · D dominant</small></h2>
     <div id="tables" class="tables"></div>
+    <h2 id="store-title" hidden>Store <small>each slot is a check</small></h2>
     <div id="store" class="store"></div>
 
     <div class="prefs">
@@ -72,14 +86,6 @@
           <option value="0">None</option>
           <option value="350" selected>Short</option>
           <option value="800">Long</option>
-        </select>
-      </label>
-      <label>Colors
-        <select id="colors">
-          <option value="garden" selected>Garden felt</option>
-          <option value="linen">Warm linen</option>
-          <option value="sky">Clear sky</option>
-          <option value="lavender">Lavender dusk</option>
         </select>
       </label>
       <button type="button" id="new-run" class="small" hidden>Reset free-play stats</button>
@@ -102,8 +108,8 @@
       <p>Tap a card to select it; the piles it fits glow green. Tap one to play it, or tap
         the selected card again to deselect it. To end your turn,
         select a hand card and tap one of your discard piles.</p>
-      <p>A 12 completes a build pile: it is set aside and shuffled back into the deck when the
-        deck runs out. If you play your hand empty, it is refilled at once.</p>
+      <p>A pile that reaches 12 is complete: it is set aside and shuffled back into the deck when
+        the deck runs out. If you play your hand empty, it is refilled at once.</p>
       <p>Your stockpile and discard tops glow when they fit a build pile. Auto-stock plays your
         stockpile number card by itself whenever it fits.</p>
       <p>Each table shows its opponents, stockpile size and your checks there: P a build pile
@@ -119,6 +125,6 @@
   </aside>
 </main>
 
-<script type="module" src="src/ui.js?v=3916b8d0"></script>
+<script type="module" src="src/ui.js?v=3b32c296"></script>
 </body>
 </html>

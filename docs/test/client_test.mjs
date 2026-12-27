@@ -1,6 +1,6 @@
 // The browser client's wiring, with the room stubbed out.
 
-import { BoClient, DROPPED, answered } from "../src/client.js";
+import { BoClient, DROPPED, answered, sharePackages } from "../src/client.js";
 
 let checks = 0;
 const failures = [];
@@ -119,6 +119,63 @@ for (const quiet of ["login", "save"]) {
   const silent = room({ quiet: "login" });
   const said = await answered(silent, silent.login(), 20).catch((err) => err.message);
   ok(said.includes("didn't answer"), "a room that never answers was waited on for good");
+}
+{
+  // Slow, but never silent for long: a big room on a poor line.
+  const slow = room();
+  const login = new Promise((resolve) => { setTimeout(() => resolve("in"), 90); });
+  const ticks = setInterval(() => slow.emit("receivedPacket"), 10);
+  const said = await answered(slow, login, 40).catch((err) => err.message);
+  clearInterval(ticks);
+  ok(said === "in", `a slow login that kept receiving was given up on: ${said}`);
+}
+{
+  // The names one connection downloaded serve the next.
+  const wired = () => {
+    const c = { on: {}, socket: { on: (event, fn) => { c.on[event] = fn; } }, package: { setCache: (cache) => { c.cache = cache; } } };
+    return sharePackages(c);
+  };
+  wired().on.dataPackage({ data: { games: { Clique: { checksum: "abc", item_name_to_id: {} } } } });
+  const { cache } = wired();
+  ok((await cache.getPackage("Clique", "abc"))?.checksum === "abc", "the names were downloaded again");
+  ok(await cache.getPackage("Clique", "new") === null && await cache.getPackage("Other", "abc") === null,
+    "out-of-date or missing names were used");
+}
+{
+  const [first, late] = [room(), room()];
+  const [c] = joined([first, late]);
+  await c.connect("ws://a", "Ada");
+  c.session.start(1);
+  const game = c.session;
+  const attempt = c.connect("ws://b", "Ben");
+  c.cancelConnect();
+  ok(await attempt === null && c.session === game && c.connected && first.open && !late.open,
+    "a cancelled room took over when it answered");
+}
+{
+  // DeathLinks: said once, in full sentences.
+  const r = room({ items: ["Table 1 Unlocked"] });
+  const [c, said] = joined([r]);
+  await c.connect("ws://a", "Ada");
+  let drawn = 0;
+  c.onUpdate = () => { drawn += 1; };
+  r.emit("deathReceived", "Cyd", 0, "Cyd fell in lava");
+  ok(news(said).join() === "DeathLink from Cyd: Cyd fell in lava. No game in progress, so nothing to lose." && drawn,
+    `a death between games: ${news(said)}, drawn ${drawn}`);
+  said.length = 0;
+  c.session.start(1);
+  r.emit("deathReceived", "Cyd", 0, "Cyd fell in lava");
+  ok(said.map(([t]) => t).slice(0, 2).join(" ") === "Cyd fell in lava. You lost Table 1 to a DeathLink from Cyd.",
+    `a death mid-game: ${said.map(([t]) => t)}`);
+}
+{
+  // AP Points say what they opened.
+  const r = room({ items: ["Table 1 Unlocked"] });
+  const [c, said] = joined([r]);
+  await c.connect("ws://a", "Ada");
+  r.items.received.push({ name: "AP Point" });
+  r.emit("itemsReceived");
+  ok(news(said).join() === "Received: AP Point. Store slot 1 is open.", `an AP Point: ${news(said)}`);
 }
 {
   const late = room();

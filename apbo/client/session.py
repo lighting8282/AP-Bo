@@ -148,7 +148,8 @@ class Result:
                 text = text.replace(claim, "")
             return f"{text} {NOT_COUNTED}"
         if self.won:
-            extra = " -- dominant!" if self.dominant else "."
+            extra = (" -- dominant! Every opponent still held at least a third of their stockpile."
+                     if self.dominant else ".")
             turns = "turn" if self.turns == 1 else "turns"
             return f"You won at Table {self.table} in {self.turns} {turns}{extra}"
         if self.winner:
@@ -242,6 +243,15 @@ class BoSession:
     @property
     def points_left(self) -> int:
         return self.points - sum(STORE_PRICES[s - 1] for s in self.stats.bought)
+
+    def opened_text(self, points_before: int) -> str:
+        """Which store slots the newest AP Points opened, to say with them."""
+        slots = [str(n) for n in range(1, self.store_slots + 1)
+                 if points_before < store_gate(n) <= self.points]
+        if not slots:
+            return ""
+        names = " and ".join([", ".join(slots[:-1]), slots[-1]] if len(slots) > 1 else slots)
+        return f" Store slot{'s' if len(slots) > 1 else ''} {names} {'are' if len(slots) > 1 else 'is'} open."
 
     def can_buy(self, slot: int) -> str | None:
         if not 1 <= slot <= self.store_slots:

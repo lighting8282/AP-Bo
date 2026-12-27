@@ -131,7 +131,7 @@ class BoCommandProcessor(ClientCommandProcessor):
                 self._cmd_show()
 
     def _cmd_undo(self) -> None:
-        """Take back your last play (never across a fresh draw)."""
+        """Take back your last play (never past a stockpile play, newly drawn cards or a discard)."""
         if self._try(self.ctx.session.undo):
             self.ctx.notify("You take back your last play.")
             self._cmd_show()
@@ -168,15 +168,17 @@ class BoCommandProcessor(ClientCommandProcessor):
     def _cmd_mulligan(self) -> None:
         """Spend a Mulligan: redraw your opening hand."""
         if self._try(self.ctx.session.mulligan):
+            self.ctx.notify("You redraw your hand.")
             self._cmd_show()
 
     def _cmd_wild(self) -> None:
         """Spend a Spare Wild: add a wild to your hand right now."""
         if self._try(self.ctx.session.spare_wild):
+            self.ctx.notify("You add a wild to your hand.")
             self._cmd_show()
 
     def _cmd_forfeit(self) -> None:
-        """Give up the current game (counts as a loss)."""
+        """Give up the current game (a loss while you're connected)."""
         self._try(self.ctx.session.forfeit)
 
     def _cmd_status(self) -> None:
@@ -200,9 +202,9 @@ class BoCommandProcessor(ClientCommandProcessor):
         self.output(f"AP Points: {s.points_left} unspent of {s.points} received")
         for slot in range(1, s.store_slots + 1):
             refusal = None if slot in s.stats.bought else s.can_buy(slot)
-            mark = "Bought" if slot in s.stats.bought else ("Locked" if refusal else "Open  ")
+            mark = "Bought" if slot in s.stats.bought else ("Closed" if refusal else "Open  ")
             self.output(f"  {mark}  Slot {slot}: {points_text(STORE_PRICES[slot - 1])}, "
-                        f"opens at {store_gate(slot)}" + (f"  ({refusal})" if refusal else ""))
+                        f"opens at {store_gate(slot)} received" + (f"  ({refusal})" if refusal else ""))
 
     def _cmd_buy(self, slot: str) -> None:
         """Buy a store slot. Usage: /buy 2"""
@@ -352,7 +354,8 @@ class BoContext(CommonContext):
             stats = Stats.from_payload(payload)
             if stats is not None:
                 self.session.stats = stats
-                logger.info(f"Restored {stats.games_played} game(s), {stats.games_won} won.")
+                games = "game" if stats.games_played == 1 else "games"
+                logger.info(f"Restored {stats.games_played} {games}, {stats.games_won} won.")
             self._spent_saved = self._spent()
             self._goal_known = self.session.goal_met
             self.restore_state = "done"
@@ -371,8 +374,9 @@ class BoContext(CommonContext):
         # Power items, traps and fillers too, as in the browser.
         for name, n in self.session.counts.items():
             fresh = n - counts.get(name, 0)
-            if fresh > 0 and name != AP_POINT and not name.startswith("Table "):
-                self.notify(f"Received: {name}{f' x{fresh}' if fresh > 1 else ''}.")
+            if fresh > 0 and not name.startswith("Table "):
+                opened = self.session.opened_text(counts.get(name, 0)) if name == AP_POINT else ""
+                self.notify(f"Received: {name}{f' x{fresh}' if fresh > 1 else ''}.{opened}")
 
     def report_events(self, quiet: bool = False) -> None:
         """Read out what happened at the table since anyone last looked."""

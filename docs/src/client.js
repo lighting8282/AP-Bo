@@ -5,12 +5,12 @@
 // on one slot. Nothing is saved until the restore has landed, or the empty
 // stats built on connect would overwrite the real ones.
 
-import { Client } from "../node_modules/archipelago.js/dist/index.js?v=3916b8d0";
+import { Client } from "../node_modules/archipelago.js/dist/index.js?v=3b32c296";
 
 import {
   AP_POINT, DISCARD_PILE, GAME_NAME, TABLE_COUNT, tableUnlock,
-} from "./data.js?v=3916b8d0";
-import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=3916b8d0";
+} from "./data.js?v=3b32c296";
+import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=3b32c296";
 
 /** Free play is the printed game: every table open, four discard piles. */
 const FREE_PLAY_SLOT = Object.freeze({ goal: GOAL_ALL_TABLES, checks_per_table: 3, store_slots: 0 });
@@ -22,32 +22,64 @@ const FREE_PLAY_KEY = "apbo_free_play";
 /** Said when the room drops; the desktop client says the same. */
 export const DROPPED = "Disconnected. Nothing you play counts until you reconnect.";
 
-/** How long a room gets to answer before we give up on it. */
+/** How long a room may stay silent before we give up on it. */
 const ANSWER_MS = 30000;
 
 /**
- * `work`, or an error once the socket closes or nothing has come back in
- * time. archipelago.js waits forever for a reply that a dropped line lost.
+ * `work`, or an error once the socket closes or goes silent. archipelago.js
+ * waits forever for a reply that a dropped line lost. The limit is on silence,
+ * not on the whole login: a big room on a slow line takes longer than that.
  */
 export function answered(client, work, ms = ANSWER_MS) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => giveUp("the room didn't answer."), ms);
+    let done = false;
+    let timer = 0;
+    const wait = () => {
+      clearTimeout(timer);
+      if (!done) timer = setTimeout(() => giveUp("the room didn't answer."), ms);
+    };
     const giveUp = (why) => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
       reject(new Error(why));
       // If it does come through after all, don't leave it logged in.
       work.then(() => client.socket.disconnect(), () => {});
     };
     client.socket.on("disconnected", () => giveUp("the room closed the connection."));
-    work.then((value) => {
+    client.socket.on("receivedPacket", wait);
+    wait();
+    const settle = (end) => (value) => {
+      done = true;
       clearTimeout(timer);
-      resolve(value);
-    }, (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
+      end(value);
+    };
+    work.then(settle(resolve), settle(reject));
   });
 }
+
+/**
+ * Every game's item and location names, kept from one connection to the next.
+ * Each connection has a client of its own, and downloaded them all again.
+ */
+const packages = new Map();
+export function sharePackages(client) {
+  client.package.setCache({
+    getPackage: async (game, checksum) => {
+      const kept = packages.get(game);
+      return kept && kept.checksum === checksum ? kept : null;
+    },
+  });
+  // As each one lands, so a login that fails halfway has not wasted them.
+  client.socket.on("dataPackage", (packet) => {
+    for (const [game, data] of Object.entries(packet.data.games)) packages.set(game, data);
+  });
+  return client;
+}
+
+/** "Ada fell in lava" as a sentence, to stand next to others. */
+const sentence = (text) => (/[.!?]$/.test(text) ? text : `${text}.`);
+const games = (n) => `${n} ${n === 1 ? "game" : "games"}`;
 
 function selfOf(client) {
   try {
@@ -82,12 +114,13 @@ export class BoClient {
     this.killed = false;
     this.slotName = "";
     this.connectError = ""; // why the last attempt failed, until it is old news
-    this.attempt = 0; // bumped by every connect and Just play: only the last one counts
+    this.attempt = 0; // bumped by every connect, Cancel and Just play: only the last one counts
+    this.pending = null; // the client of a connect still waiting for its room
   }
 
   /** The tests put a stand-in here. */
   makeClient() {
-    return new Client();
+    return sharePackages(new Client());
   }
 
   // archipelago.js never drops a listener, so each one checks that its client
@@ -102,11 +135,14 @@ export class BoClient {
     });
     client.deathLink.on("deathReceived", (source, _time, cause) => {
       if (!current() || !this.connected || !this.session.deathLink) return;
-      this.onLog(`DeathLink from ${source}${cause ? `: ${cause}` : ""}`, true);
       if (!this.session.table || this.session.gameOver) {
-        this.onLog("No game in progress, so nothing to lose.");
+        this.onLog(`DeathLink from ${source}${cause ? `: ${sentence(cause)}` : "."} `
+          + "No game in progress, so nothing to lose.", true);
+        this.onUpdate();
         return;
       }
+      // The result says who it came from: here only what happened to them.
+      if (cause) this.onLog(sentence(cause), true);
       this.killed = true;
       this.session.forfeit(source || "another player");
       this.afterAction();
@@ -134,7 +170,7 @@ export class BoClient {
   startFreePlay({ fresh = false } = {}) {
     // "Just play" is on the form "Connection…" opens while still connected.
     // Not connected first: leaving on purpose is not a dropped room.
-    this.attempt += 1;
+    this.cancelConnect();
     this.connectError = "";
     this.connected = false;
     this.disconnected = false;
@@ -148,7 +184,7 @@ export class BoClient {
     const stored = this.#readLocal();
     if (stored && stored.gamesPlayed) {
       this.session.stats = stored;
-      this.onLog(`Free play: restored ${stored.gamesPlayed} game(s), ${stored.gamesWon} won.`);
+      this.onLog(`Free play: restored ${games(stored.gamesPlayed)}, ${stored.gamesWon} won.`);
     } else {
       this.onLog("Free play -- no server. Every table is open; pick one.");
     }
@@ -173,22 +209,30 @@ export class BoClient {
   }
 
   // -- connection ------------------------------------------------------------
+  /** Stop waiting for a room: whatever it says now, you stay where you are. */
+  cancelConnect() {
+    this.attempt += 1;
+    this.pending?.socket.disconnect();
+    this.pending = null;
+  }
+
   /**
    * Join a room. Nothing you have now is let go of until the new room has
    * answered in full, so a mistyped slot name does not cost you the game on
-   * the table. Resolves to null if Just play was pressed meanwhile.
+   * the table. Resolves to null if Cancel or Just play was pressed meanwhile.
    */
   async connect(url, slotName, password = "") {
     // Omit the key when there is no password: archipelago.js spreads options
     // over its defaults, and `password: undefined` hangs the login.
     const options = {};
     if (password) options.password = password;
-    this.attempt += 1;
+    this.cancelConnect(); // one at a time
     const { attempt } = this;
     // A client of its own per connection: archipelago.js does not tie a
     // socket's close to that socket, so on a shared client an old connection
     // finally timing out closed the new one.
     const client = this.makeClient();
+    this.pending = client;
     let slotData;
     let stats;
     try {
@@ -201,12 +245,14 @@ export class BoClient {
     } catch (err) {
       client.socket.disconnect();
       if (attempt !== this.attempt) return null;
+      this.pending = null;
       throw err;
     }
     if (attempt !== this.attempt) {
       client.socket.disconnect();
       return null;
     }
+    this.pending = null;
     const old = this.client;
     this.client = client;
     this.#listen(client);
@@ -240,9 +286,11 @@ export class BoClient {
       for (const t of this.session.unlockedTables) if (!before.has(t)) this.onLog(`Table ${t} unlocked.`, true);
       // Power items, traps and fillers: say what arrived, not only tables.
       for (const [name, n] of Object.entries(this.session.counts)) {
-        if (name.startsWith("Table ") || name === AP_POINT) continue;
+        if (name.startsWith("Table ")) continue;
         const fresh = n - (counts[name] ?? 0);
-        if (fresh > 0) this.onLog(`Received: ${name}${fresh > 1 ? ` x${fresh}` : ""}.`, true);
+        if (fresh <= 0) continue;
+        const opened = name === AP_POINT ? this.session.openedText(counts[name] ?? 0) : "";
+        this.onLog(`Received: ${name}${fresh > 1 ? ` x${fresh}` : ""}.${opened}`, true);
       }
     }
     this.onUpdate();
@@ -251,7 +299,7 @@ export class BoClient {
   restore(stats) {
     if (stats) {
       this.session.stats = stats;
-      this.onLog(`Restored ${stats.gamesPlayed} game(s), ${stats.gamesWon} won.`);
+      this.onLog(`Restored ${games(stats.gamesPlayed)}, ${stats.gamesWon} won.`);
     }
     // Met on an earlier visit: tell the room again, but it is not news.
     this.goalKnown = this.session.goalMet;
