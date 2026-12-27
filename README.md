@@ -182,7 +182,7 @@ Both the desktop client and the web client have these.
 ### Playing
 
 - **Tap to play:** tap a card and the piles it fits light up; tap a pile to play there.
-  Tapping the selected card again sends it to the first pile it fits.
+  Nothing is played until you choose the pile. Tapping the selected card again deselects it.
 - **Discard to end your turn:** select a hand card, then tap one of your discard piles.
 - **Hint:** says the suggested move. The web client also highlights it.
 - **Undo:** works within your turn, but not past a stockpile play, newly drawn cards or a discard.

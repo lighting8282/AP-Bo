@@ -166,6 +166,18 @@ press("d")
 check("Press 1-4 for a discard pile" in view.status.text, "D says it waits for a number")
 press("1")
 check(ran == ["/discard 1 1"], f"D then 1 discards the selected card: {ran}")
+ran.clear()
+s.table.seats[0].hand[0] = 0  # a wild: it fits all four piles
+view.selected = None
+draw()
+for what, press_it in (("click", lambda: click(view, view.hand.children[-1].children[0])), ("key", lambda: press("1"))):
+    press_it()
+    check(view.selected == ("hand", 0), f"a {what} selects the card")
+    press_it()
+    check(view.selected is None and not ran, f"a second {what} only deselects it: {view.selected}, {ran}")
+press("1")
+click(view, list(reversed(view.builds.children))[2].children[0].children[0])
+check(ran == ["/p h1 3"], f"the pile that was clicked gets the card: {ran}")
 view.manager.server_connect_bar = types.SimpleNamespace(focus=True)
 view.selected = None
 check(not press("1") and view.selected is None, "typing in the address bar played a card")

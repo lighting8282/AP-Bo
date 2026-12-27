@@ -3,9 +3,9 @@
 Play is click-to-select, click-to-place: pick a source (a hand card, your
 stockpile, or a discard pile's top), and the build piles it fits light up;
 click one to play, or click one of your discard piles to discard a hand card
-and end the turn. Clicking a selected card again plays it to the first build
-pile it fits. Everything still runs through the typed commands, so the
-buttons and the console cannot disagree.
+and end the turn. Clicking a selected card again only deselects it: a card is
+never played without choosing its pile. Everything still runs through the typed
+commands, so the buttons and the console cannot disagree.
 
 Keyboard (when the command line is not focused): 1-9, 0 and - select hand
 cards 1-11, S the stockpile, Shift+1-4 or D then 1-4 a discard pile, B then
@@ -167,7 +167,7 @@ class BoView(BoxLayout):
         self.tables_caption = caption("[b]Tables[/b] -- click to sit down")
         self.captions = [caption("[b]Build piles[/b]"),
                          caption("[b]Your stockpile and discard piles[/b]"),
-                         caption("[b]Your hand[/b] -- click to select, click again to auto-place")]
+                         caption("[b]Your hand[/b] -- click a card, then the pile to play it on")]
         self.feed = Label(markup=False, halign="left", valign="top", font_size="12sp")
         self.feed.bind(size=lambda w, _: setattr(w, "text_size", w.size))
         self.log = BoxLayout(orientation="vertical", spacing=2)
@@ -360,20 +360,9 @@ class BoView(BoxLayout):
         s = self.session
         if not s.my_turn:
             return
-        table = s.table
-        if table.source_card(source) is None:
+        if s.table.source_card(source) is None:
             return
-        if self.selected == source:
-            # Second click: place it on the first pile it fits.
-            card = table.source_card(source)
-            fits = [b for b in range(BUILD_PILES) if table.fits(card, b)]
-            self.selected = None
-            if fits:
-                self.run(f"/p {self._src_text(source)} {fits[0] + 1}")
-            else:
-                self.refresh(force=True)
-            return
-        self.selected = source
+        self.selected = None if self.selected == source else source
         self.refresh(force=True)
 
     @staticmethod

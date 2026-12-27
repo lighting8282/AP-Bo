@@ -277,6 +277,39 @@ ok($("prompt").textContent.startsWith("Select a card first"),
 // -- wrong taps, and saying a thing once ------------------------------------------
 const key = (k, extra = {}) => documentNode.dispatch("keydown", { key: k, ...extra });
 const prompt = () => $("prompt").textContent;
+
+// -- a card is played only by choosing its pile -----------------------------------
+{
+  key("Escape");
+  const { table } = page.session;
+  const me = table.seats[0];
+  me.hand[0] = 0; // a wild: it fits all four piles
+  me.stock[me.stock.length - 1] = 0;
+  page.onUpdate();
+  const built = () => { // undo puts a copy of the table back, so ask for it each time
+    const { builds, seats } = page.session.table;
+    return JSON.stringify([builds, seats[0].hand, seats[0].stock.length]);
+  };
+  const before = built();
+  const cards = {
+    "hand card": () => $("hand").elements[0],
+    stockpile: () => $("mine").elements[0].elements[1],
+  };
+  for (const [what, card] of Object.entries(cards)) {
+    for (const [how, press] of [["tap", () => card().click()], ["key", () => key(what === "stockpile" ? "s" : "1")]]) {
+      press();
+      ok(card().attributes["aria-pressed"] === "true", `${what}: a ${how} did not select it`);
+      press();
+      ok(built() === before, `${what}: a second ${how} played it`);
+      ok(card().attributes["aria-pressed"] === "false", `${what}: a second ${how} did not deselect it`);
+    }
+  }
+  cards["hand card"]().click();
+  $("builds").elements[2].elements[1].click();
+  ok(table.builds[2].length === 1 && built() !== before, "the build pile that was tapped did not get the card");
+  action("undo").click();
+  ok(built() === before, "undo did not give the card back");
+}
 {
   key("Escape");
   const pile = () => $("mine").elements[2].elements[1];

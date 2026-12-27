@@ -3,17 +3,18 @@
 //
 // Input model (same as the desktop tab): tap a source to select it, and the
 // build piles it fits light up; tap one to play. Tapping the selected card
-// again sends it to the first pile it fits. A selected hand card plus a tap
-// on one of your discard piles discards it and ends the turn.
+// again only deselects it: a card is never played without choosing its pile.
+// A selected hand card plus a tap on one of your discard piles discards it and
+// ends the turn.
 
-import { WILD, cardFile, cardName } from "./cards.js?v=0427556c";
+import { WILD, cardFile, cardName } from "./cards.js?v=3916b8d0";
 import {
   MULLIGAN, LOCKED_DISCARD, RIVAL_WILD, SPARE_WILD, STACKED_STOCK, STOCK_SHRINK, STORE_PRICES,
   TABLES, TIERS, describeTable, storeGate,
-} from "./data.js?v=0427556c";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=0427556c";
-import { HUMAN, resultText, youText } from "./session.js?v=0427556c";
-import { BoClient } from "./client.js?v=0427556c";
+} from "./data.js?v=3916b8d0";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=3916b8d0";
+import { HUMAN, resultText, youText } from "./session.js?v=3916b8d0";
+import { BoClient } from "./client.js?v=3916b8d0";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -267,19 +268,10 @@ const fitsAny = (t, card) => card !== null && card !== undefined && [0, 1, 2, 3]
 function select(source) {
   const s = session();
   if (ui.busy || !s.myTurn) return;
-  const t = s.table;
-  const card = t.sourceCard(source);
-  if (card === null) return;
+  if (s.table.sourceCard(source) === null) return;
   ui.hint = null;
   clearFlash();
-  if (sameSource(ui.selected, source)) {
-    ui.selected = null;
-    const fits = [0, 1, 2, 3].filter((b) => t.fits(card, b));
-    if (fits.length) play(source, fits[0]);
-    else render();
-    return;
-  }
-  ui.selected = source;
+  ui.selected = sameSource(ui.selected, source) ? null : source;
   render();
 }
 
