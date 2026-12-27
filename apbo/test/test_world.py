@@ -1,7 +1,9 @@
 import json
 import pathlib
+import pkgutil
 
 from BaseClasses import LocationProgressType
+from worlds.LauncherComponents import components, icon_paths
 
 from ..data import GAME_NAME, ITEM_NAME_TO_ID, LOCATION_NAME_TO_ID, TABLE_COUNT
 from ..game.tables import TABLES
@@ -14,6 +16,14 @@ class TestDefault(BoTestBase):
         self.assertEqual(len(set(ITEM_NAME_TO_ID.values())), len(ITEM_NAME_TO_ID))
         self.assertEqual(len(set(LOCATION_NAME_TO_ID.values())), len(LOCATION_NAME_TO_ID))
         self.assertEqual(len(TABLES), TABLE_COUNT)
+
+    def test_launcher_icon(self) -> None:
+        """Found and read the way the Launcher does it (kvui.ImageLoaderPkgutil)."""
+        component = next(c for c in components if c.display_name == f"{GAME_NAME} Client")
+        prefix, path = icon_paths[component.icon].split(":", 1)
+        self.assertEqual("ap", prefix)
+        data = pkgutil.get_data(*path.split("/", 1))
+        self.assertTrue(data and data.startswith(b"\x89PNG"), path)
 
     def test_manifest_matches(self) -> None:
         root = pathlib.Path(__file__).resolve().parent.parent

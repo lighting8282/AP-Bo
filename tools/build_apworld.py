@@ -48,6 +48,7 @@ REQUIRED = [
     "apbo/client/context.py",
     "apbo/client/session.py",
     "apbo/client/game_manager.py",
+    "apbo/client/assets/icon.png",  # the Launcher's button reads it
     "apbo/game/engine.py",
     "apbo/game/ai.py",
     "apbo/game/cards.py",
