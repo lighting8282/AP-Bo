@@ -182,7 +182,7 @@ class BoSession:
         self.last_result: Result | None = None
         #: Locations already reported, so a check is never queued twice.
         self.reported: set[int] = set()
-        self._undo: list[tuple[Table, int]] = []
+        self._undo: list[tuple[Table, int, bool]] = []
         self.mulligan_open = False
         self.auto_stock = False
         self.trap_notes: list[str] = []
@@ -356,7 +356,7 @@ class BoSession:
         return self.table
 
     def _snapshot(self) -> None:
-        self._undo.append((copy.deepcopy(self.table), self.table.refills))
+        self._undo.append((copy.deepcopy(self.table), self.table.refills, self.mulligan_open))
 
     @property
     def can_undo(self) -> bool:
@@ -367,7 +367,8 @@ class BoSession:
             raise RuntimeError(
                 "Nothing to undo. Undo can't go back past a stockpile play, "
                 "newly drawn cards or a discard.")
-        self.table = self._undo.pop()[0]
+        # The first move taken back: the hand is as dealt, so a Mulligan is allowed again.
+        self.table, _, self.mulligan_open = self._undo.pop()
 
     def play(self, source, build: int) -> None:
         table = self.require_turn()

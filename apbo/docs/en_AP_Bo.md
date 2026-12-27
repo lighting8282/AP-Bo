@@ -252,8 +252,8 @@ Stockpile Shrink helps most. Only 2 Bo Cards count toward power in logic; the th
 help in play, but add much less.
 
 **When can I use a Mulligan or a Spare Wild?**
-A Mulligan works only before your first move of a game. A Spare Wild works any time on your
-turn. Both are kept until you use them.
+A Mulligan works only before your first move of a game, or once you've undone that move. A Spare
+Wild works any time on your turn. Both are kept until you use them.
 
 **How long does a trap last?**
 One game. A trap applies to your next game, then it's used up.

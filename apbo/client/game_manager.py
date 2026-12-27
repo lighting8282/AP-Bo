@@ -202,6 +202,9 @@ class BoView(BoxLayout):
 
         self.board = BoxLayout(orientation="vertical", spacing=4, size_hint_y=None)
         self.board.bind(minimum_height=self.board.setter("height"))
+        # Opponents and hand cards are sized to the board's width.
+        redraw = Clock.create_trigger(lambda _dt: self._signature is not None and self.refresh(force=True))
+        self.board.bind(width=lambda *_: redraw())
         # Bars only: a press on a card is a click at once, never a drag.
         self.scroll = ScrollView(do_scroll_x=False, scroll_type=["bars"], bar_width=8,
                                  effect_cls=ScrollEffect)
@@ -415,6 +418,9 @@ class BoView(BoxLayout):
             return
         source, self.selected = self.selected, None
         t = self.session.table
+        if t is None:  # a reconnect took the table, and the tab hasn't redrawn yet
+            self.refresh(force=True)
+            return
         fits = t.fits(t.source_card(source), build)
         self.run(f"/p {self._src_text(source)} {build + 1}")
         if not fits:  # the wrong pile: keep the card, to try another
@@ -424,6 +430,10 @@ class BoView(BoxLayout):
     def click_discard(self, pile: int) -> None:
         self._pile_key = ""
         s = self.session
+        if s.table is None:
+            self.selected = None
+            self.refresh(force=True)
+            return
         if self.selected and self.selected[0] == "hand":
             source, self.selected = self.selected, None
             can = s.table.can_discard_to(pile)
@@ -460,7 +470,7 @@ class BoView(BoxLayout):
         self._signature = sig
         s = self.session
         t = s.table
-        if t is not None and self.selected is not None and (
+        if self.selected is not None and (
                 not s.my_turn or t.source_card(self.selected) is None):
             self.selected = None
 
@@ -484,7 +494,7 @@ class BoView(BoxLayout):
                 s.my_turn if name != "forfeit" else (t is not None and t.state is State.PLAYING))
 
         # No game, no room for one: that leaves the tables in view.
-        self.opponents.height = 0 if t is None else self.small_h + 22
+        self.opponents.height = 0
         self.hand.height = 0 if t is None else self.card_h + 8
         self._render_opponents(t)
         self._render_builds(t)
@@ -509,24 +519,32 @@ class BoView(BoxLayout):
         if t is None:
             return
         levels = TABLES[self.session.table_number].opponents
+        full = max(224, self.small_w * 5 + 24)
+        gaps = self.opponents.spacing * len(t.seats)
+        width = max(1, min(full, (self.board.width - gaps) / (len(t.seats) - 1)))
+        card_w = max(1, min(self.small_w, (width - 27) / 5))  # 27: the frame and the gaps
+        line = 18 if width == full else 34  # a narrow window: the name takes two lines
+        self.opponents.height = self.small_h + line + 4
         self.opponents.add_widget(Widget())  # one each side: the row sits in the middle
         for i, seat in enumerate(t.seats[1:], 1):
-            box = BoxLayout(orientation="vertical", size_hint_x=None,
-                            width=max(224, self.small_w * 5 + 24))
+            box = BoxLayout(orientation="vertical", size_hint_x=None, width=width)
             turn = " [color=ffd479]<- playing[/color]" if t.current == i and t.state is State.PLAYING else ""
             # Hands are dealt at the start of a seat's turn: "hand 0" before
             # its first one read like an empty hand.
             hand = f"hand {len(seat.hand)}" if seat.hand or t.turns >= i else "not dealt yet"
-            box.add_widget(caption(f"[b]{seat.name}[/b] ({levels[i - 1]}) stock {len(seat.stock)} "
-                                   f"{hand}{turn}", 18, "12sp"))
+            name = caption(f"[b]{seat.name}[/b] ({levels[i - 1]}) stock {len(seat.stock)} "
+                           f"{hand}{turn}", line, "12sp")
+            if width < full:
+                name.text_size, name.halign = (width, None), "center"
+            box.add_widget(name)
             row = BoxLayout(spacing=3)
-            f = Framed(SELECTED if t.current == i else NEUTRAL, size_hint_x=None, width=self.small_w + 6)
+            f = Framed(SELECTED if t.current == i else NEUTRAL, size_hint_x=None, width=card_w + 6)
             f.add_widget(card_widget(seat.stock_top, text="out"))
             row.add_widget(f)
             row.add_widget(Widget(size_hint_x=None, width=6))
             for p in range(MAX_DISCARD_PILES):
                 top = seat.discard_top(p)
-                row.add_widget(card_widget(top, text="", size_hint_x=None, width=self.small_w))
+                row.add_widget(card_widget(top, text="", size_hint_x=None, width=card_w))
             box.add_widget(row)
             self.opponents.add_widget(box)
         self.opponents.add_widget(Widget())
@@ -572,8 +590,10 @@ class BoView(BoxLayout):
             self.mine.add_widget(Label(text="No game in progress -- pick a table below."))
             return
         me = t.seats[HUMAN]
+        # Five piles, the 14 px gap and seven spaces: less than PILE_W in a narrow window.
+        pile_w = max(1, min(PILE_W, (self.board.width - 14 - 7 * self.mine.spacing) / 5))
         self.mine.add_widget(Widget())
-        col = BoxLayout(orientation="vertical", size_hint_x=None, width=PILE_W)
+        col = BoxLayout(orientation="vertical", size_hint_x=None, width=pile_w)
         col.add_widget(caption(f"[b]Stockpile[/b] ({len(me.stock)})"))
         stock_fits = s_turn(t) and me.stock_top is not None and any(
             t.fits(me.stock_top, b) for b in range(BUILD_PILES))
@@ -588,7 +608,7 @@ class BoView(BoxLayout):
         hand_selected = self.selected is not None and self.selected[0] == "hand"
         for p in range(MAX_DISCARD_PILES):
             stack = me.discards[p]
-            col = BoxLayout(orientation="vertical", size_hint_x=None, width=PILE_W)
+            col = BoxLayout(orientation="vertical", size_hint_x=None, width=pile_w)
             locked = p >= me.discard_slots
             # A trap's doing, or a pile you haven't been sent yet.
             shut = "locked" if p == self.session.locked_pile else "not open"
@@ -712,7 +732,9 @@ class BoView(BoxLayout):
             self.store.height = 0
             return
         # Eight slots in a small window are narrow: their text wraps.
-        narrow = (self.board.width - 110) / s.store_slots < 130
+        slot_w = (self.board.width - 110) / s.store_slots
+        narrow = slot_w < 130
+        size = "12sp" if slot_w > 75 else "10sp"
         dot, space = ("\n", "\n") if narrow else (" \u00b7 ", " ")
         self.store.height = 66 if narrow else 40
         self.store.add_widget(Label(text=f"AP Points: {s.points_left}", size_hint_x=None,
@@ -725,7 +747,7 @@ class BoView(BoxLayout):
             b = Button(text=f"Slot {slot}: bought" if bought else
                        f"Slot {slot}{dot}{price} point{'s' if price != 1 else ''}"
                        + (f"\nopens at {store_gate(slot)}{space}received" if shut else ""),
-                       font_size="12sp", halign="center",
+                       font_size=size, halign="center",
                        disabled=bought or refusal is not None or self.manager.ctx.disconnected)
             b.bind(on_release=lambda _w, n=slot: self._action(f"/buy {n}"))
             self.store.add_widget(b)

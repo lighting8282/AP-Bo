@@ -21,7 +21,7 @@ import random
 from dataclasses import dataclass, field
 from enum import Enum
 
-from .cards import MAX_RANK, WILD, Card, card_name, shuffled_deck
+from .cards import MAX_RANK, WILD, Card, a_card, card_name, shuffled_deck
 
 BUILD_PILES = 4
 MAX_DISCARD_PILES = 4
@@ -164,7 +164,7 @@ class Table:
             raise RuntimeError("Nothing to play from there.")
         if not self.fits(card, build):
             raise RuntimeError(
-                f"Build pile {build + 1} needs a {self.needed(build)}, not a {card_name(card)}.")
+                f"Build pile {build + 1} needs {a_card(self.needed(build))}, not {a_card(card)}.")
 
         seat = self.seat
         kind, index = source

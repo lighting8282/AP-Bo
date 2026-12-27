@@ -8,11 +8,11 @@ import {
   SHRINK_STEP, BO_CARD, BO_CARD_POWER_CAP, SPARE_WILD, STACKED_STOCK, STACK_STEP, STOCK_PLAYED_MILESTONES,
   MAX_STORE_SLOTS, STOCK_SHRINK, STORE_PRICES, TABLES, TABLE_COUNT, TIERS, gamesWonName, pilesName,
   stockPlayedName, storeGate, storeLocationName, tableLocationName, tableUnlock,
-} from "./data.js?v=21001ef0";
-import { WILD } from "./cards.js?v=21001ef0";
-import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=21001ef0";
-import { FORFEITED, PLAYING, Seat, Table } from "./engine.js?v=21001ef0";
-import { Rng } from "./rng.js?v=21001ef0";
+} from "./data.js?v=90ea56b1";
+import { WILD } from "./cards.js?v=90ea56b1";
+import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=90ea56b1";
+import { FORFEITED, PLAYING, Seat, Table } from "./engine.js?v=90ea56b1";
+import { Rng } from "./rng.js?v=90ea56b1";
 
 export const PAYLOAD_VERSION = 1;
 export const HUMAN = 0;
@@ -308,12 +308,14 @@ export class BoSession {
     if (!this.canUndo) {
       throw new Error("Nothing to undo. Undo can't go back past a stockpile play, newly drawn cards or a discard.");
     }
-    this.table = this.undoStack.pop().table;
+    const last = this.undoStack.pop();
+    this.table = last.table;
+    this.mulliganOpen = last.mulliganOpen; // the first move taken back: the hand is as dealt
   }
 
   play(source, build) {
     const table = this.requireTurn();
-    this.undoStack.push({ table: table.clone(), refills: table.refills });
+    this.undoStack.push({ table: table.clone(), refills: table.refills, mulliganOpen: this.mulliganOpen });
     const refills = table.refills;
     try {
       table.play(source, build);

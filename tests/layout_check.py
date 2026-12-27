@@ -96,7 +96,8 @@ def click(view, widget):
 
 
 # The tab's own size inside windows of these sizes.
-for name, size in (("800x600", (788, 475)), ("1024x768", (1010, 640)), ("1280x720", (1268, 595)),
+for name, size in (("640 wide", (628, 475)), ("640 wide and tall", (628, 900)),
+                   ("800x600", (788, 475)), ("1024x768", (1010, 640)), ("1280x720", (1268, 595)),
                    ("1400x900", (1388, 775)), ("1920x1080", (1900, 950))):
     s = BoSession({"checks_per_table": 3, "store_slots": 8}, random.Random(3))
     s.set_items([f"Table {i} Unlocked" for i in range(1, 11)] + ["Hand Size Upgrade"] * 2
@@ -139,6 +140,9 @@ for name, size in (("800x600", (788, 475)), ("1024x768", (1010, 640)), ("1280x72
         if type(box) is not gm.Widget:
             name_line = box.children[-1]
             check(name_line.texture_size[0] <= box.width, f"{name}: {name_line.text!r} is wider than its cards")
+            check(name_line.texture_size[1] <= name_line.height + 1, f"{name}: {name_line.text!r} is cut off")
+            row = cards(box.children[0])
+            check(row[-1].right <= box.right + 1, f"{name}: an opponent's cards run over the side")
     for many in (3, 60):
         ctx.feed[:] = [f"LINE{i:02d} CPU 1 plays 3 from the stockpile onto build pile 1" for i in range(many)]
         draw()
@@ -169,6 +173,28 @@ for name, size in (("800x600", (788, 475)), ("1024x768", (1010, 640)), ("1280x72
     shown("next game", "header", "hand")
     spare = view.actions.to_window(*view.actions.pos)[1] - view.scroll.to_window(*view.scroll.pos)[1]
     print(f"{name}: {spare:.0f} px below the buttons, cards {view.card_h} px, log {'below' if view.width < gm.NARROW else 'beside'} the board")
+
+# Narrowed and widened again: the opponents and the hand follow.
+view.size = (1388, 775)
+settle()
+wide = cards(view.opponents)[0].width
+view.size = (600, 775)
+settle()
+for part in ("opponents", "hand"):
+    check(cards(getattr(view, part))[-1].right <= view.board.right + 1, f"narrowed: {part} runs over the side")
+view.size = (1388, 775)
+settle()
+check(cards(view.opponents)[0].width == wide, "widened again: the opponents stayed narrow")
+
+# A reconnect takes the table a moment before the tab redraws.
+for press_pile in (view.click_build, view.click_discard):
+    table, view.selected = s.table, ("hand", 0)
+    s.table = None
+    press_pile(0)
+    settle()
+    check(view.selected is None, "a card is still selected after a reconnect")
+    s.table = table
+    draw()
 
 # Shortcuts keep out of text boxes and popups.
 view.manager.commandprocessor = lambda command: ran.append(command)

@@ -37,6 +37,11 @@ def card_name(card: Card | None) -> str:
     return "W" if card == WILD else str(card)
 
 
+def a_card(card: Card) -> str:
+    """With its article: a 7, an 8, an 11."""
+    return f"{'an' if card in (8, 11) else 'a'} {card_name(card)}"
+
+
 def card_filename(card: Card) -> str:
     """The face image for a card. The art is Phase 10's, recoloured by band:
     1-4 blue, 5-8 green, 9-12 red, the way the printed deck groups them."""

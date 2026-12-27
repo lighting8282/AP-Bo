@@ -7,14 +7,14 @@
 // A selected hand card plus a tap on one of your discard piles discards it and
 // ends the turn.
 
-import { WILD, cardFile, cardName } from "./cards.js?v=21001ef0";
+import { WILD, cardFile, cardName } from "./cards.js?v=90ea56b1";
 import {
   MULLIGAN, LOCKED_DISCARD, RIVAL_WILD, SPARE_WILD, STACKED_STOCK, STOCK_SHRINK, STORE_PRICES,
   TABLES, TIERS, describeTable, storeGate,
-} from "./data.js?v=21001ef0";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=21001ef0";
-import { HUMAN, resultText, youText } from "./session.js?v=21001ef0";
-import { BoClient, DROPPED } from "./client.js?v=21001ef0";
+} from "./data.js?v=90ea56b1";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=90ea56b1";
+import { HUMAN, resultText, youText } from "./session.js?v=90ea56b1";
+import { BoClient, DROPPED } from "./client.js?v=90ea56b1";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -58,13 +58,28 @@ const gameInProgress = () => Boolean(session().table) && session().table.state =
 const deathLinkOn = () => client.connected && session().deathLink;
 
 // -- log ---------------------------------------------------------------------
+// It follows the newest line until you scroll up yourself. A window made shorter
+// also leaves it short of the end, which is not you scrolling.
+let following = true;
+let logSize = "";
+const sizeOf = (box) => `${box.clientWidth}x${box.clientHeight}`;
+function followLog() {
+  const box = $("log");
+  if (following) box.scrollTop = box.scrollHeight;
+  logSize = sizeOf(box);
+}
+$("log").addEventListener("scroll", () => {
+  const box = $("log");
+  if (sizeOf(box) === logSize) following = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
+});
+new ResizeObserver(followLog).observe($("log"));
+
 function log(text, cls = "") {
   const box = $("log");
-  const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
   const line = el("div", cls, text);
   box.append(line);
   while (box.childElementCount > 400) box.firstElementChild.remove();
-  if (stick) box.scrollTop = box.scrollHeight;
+  followLog();
 }
 
 /**

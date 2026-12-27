@@ -64,6 +64,32 @@ class TestSession(unittest.TestCase):
         self.assertEqual(s.table.seat.hand, before)
         self.assertFalse(s.can_undo)
 
+    def test_undoing_the_first_move_allows_a_mulligan_again(self) -> None:
+        s = session()
+        s.set_items(["Table 1 Unlocked", "Mulligan"])
+        s.start(1)
+        s.table.seat.hand[:3] = [1, 2, 9]
+        s.play(("hand", 0), 0)
+        s.play(("hand", 0), 0)
+        s.undo()
+        self.assertFalse(s.mulligan_open)  # one move is still played
+        self.assertRaises(RuntimeError, s.mulligan)
+        s.undo()
+        self.assertTrue(s.mulligan_open)
+        s.mulligan()
+        self.assertFalse(s.mulligan_open or s.can_undo)
+
+    def test_refusal_uses_the_right_article(self) -> None:
+        s = session()
+        s.start(1)
+        for card, text in ((8, "an 8"), (11, "an 11"), (7, "a 7")):
+            s.table.seat.hand[0] = card
+            with self.assertRaisesRegex(RuntimeError, f"^Build pile 1 needs a 1, not {text}\\.$"):
+                s.play(("hand", 0), 0)
+        s.table.builds[0] = list(range(1, 8))
+        with self.assertRaisesRegex(RuntimeError, "^Build pile 1 needs an 8, not a 7\\.$"):
+            s.play(("hand", 0), 0)
+
     def test_discard_runs_opponents_back_to_you(self) -> None:
         s = session()
         s.start(3)

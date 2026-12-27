@@ -184,6 +184,22 @@ for (const h of fx.words.hints) {
   same(s.hint().text, "You have no cards to discard and nothing to play. Press Auto turn to pass.", "hint with an empty hand");
 }
 
+{
+  // Taking back your first move: a Mulligan is allowed again.
+  const s = new BoSession({});
+  s.setItems(["Table 1 Unlocked", "Mulligan"]);
+  const t = s.start(1);
+  t.seat.hand.splice(0, 3, 1, 2, 9);
+  s.play(["hand", 0], 0);
+  s.play(["hand", 0], 0);
+  s.undo();
+  same(s.mulliganOpen, false, "a Mulligan with one move still played");
+  s.undo();
+  same(s.mulliganOpen, true, "a Mulligan once the first move is taken back");
+  s.mulligan();
+  same([s.mulliganOpen, s.canUndo], [false, false], "a Mulligan is one move");
+}
+
 for (const f of failures.slice(0, 10)) console.log(`FAIL ${f}`);
 console.log(`session: ${checks} checks, ${failures.length} mismatches`);
 process.exit(failures.length ? 1 : 0);

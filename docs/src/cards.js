@@ -25,5 +25,8 @@ export function shuffledDeck(rng, wilds = STOCK_WILDS) {
 export const cardName = (card) => (card === null || card === undefined ? "--"
   : card === WILD ? "W" : String(card));
 
+/** With its article: a 7, an 8, an 11. */
+export const aCard = (card) => `${card === 8 || card === 11 ? "an" : "a"} ${cardName(card)}`;
+
 export const cardFile = (card) => (card === WILD ? "wild.png"
   : `card_${String(card).padStart(2, "0")}.png`);

@@ -157,6 +157,11 @@ for (const [, name, body] of css.matchAll(/^:root(?:\[data-theme="(\w+)"\])? \{\
 globalThis.getComputedStyle = (node) => ({
   getPropertyValue: (name) => ` ${themes[node.dataset.theme][name.slice(2)]}`,
 });
+const resized = [];
+globalThis.ResizeObserver = class {
+  constructor(fn) { this.fn = fn; }
+  observe() { resized.push(this.fn); }
+};
 await import("../src/ui.js");
 {
   const at = (id) => document.getElementById(id);
@@ -547,6 +552,39 @@ page.connectError = "";
 }
 page.offline = true;
 page.disconnected = false;
+
+// -- the log follows the game until you scroll up ----------------------------------------
+{
+  const box = $("log");
+  const line = () => { box.scrollHeight += 100; page.onLog("a line"); };
+  const atEnd = () => box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
+  // A real box can't scroll past its end; the page asks for scrollHeight.
+  let top = 0;
+  Object.defineProperty(box, "scrollTop", { get: () => top,
+    set: (v) => { top = Math.max(0, Math.min(v, box.scrollHeight - box.clientHeight)); } });
+  Object.assign(box, { clientWidth: 300, clientHeight: 600, scrollHeight: 2000 });
+  resized.forEach((fn) => fn());
+  line();
+  ok(atEnd(), "the log is not at its newest line");
+  box.clientHeight = 560; // a shorter window
+  box.dispatch("scroll"); // and a scroll event of the page's own, still on its way
+  line();
+  ok(atEnd(), "a shorter window stopped the log");
+  box.clientHeight = 500;
+  resized.forEach((fn) => fn());
+  ok(atEnd(), "a shorter window left the log short of its newest line");
+  box.scrollTop = 700; // you, reading back
+  box.dispatch("scroll");
+  line();
+  ok(box.scrollTop === 700, `a new line moved the log you were reading: ${box.scrollTop}`);
+  box.clientHeight = 450;
+  resized.forEach((fn) => fn());
+  ok(box.scrollTop === 700, "a resize moved the log you were reading");
+  box.scrollTop = 1e9; // back to the end
+  box.dispatch("scroll");
+  line();
+  ok(atEnd(), "the log does not follow again from the end");
+}
 
 // -- a new game comes into view, and How to play opens -----------------------------------
 {

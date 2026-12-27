@@ -3,7 +3,7 @@
 //
 // A move source is ["hand", index], ["stock", 0] or ["discard", pile].
 
-import { MAX_RANK, WILD, cardName, shuffledDeck } from "./cards.js?v=21001ef0";
+import { MAX_RANK, WILD, aCard, cardName, shuffledDeck } from "./cards.js?v=90ea56b1";
 
 export const BUILD_PILES = 4;
 export const MAX_DISCARD_PILES = 4;
@@ -146,7 +146,7 @@ export class Table {
     const card = this.sourceCard(source);
     if (card === null) throw new Error("Nothing to play from there.");
     if (!this.fits(card, build)) {
-      throw new Error(`Build pile ${build + 1} needs a ${this.needed(build)}, not a ${cardName(card)}.`);
+      throw new Error(`Build pile ${build + 1} needs ${aCard(this.needed(build))}, not ${aCard(card)}.`);
     }
 
     const seat = this.seat;
