@@ -3,7 +3,7 @@
 //
 // A move source is ["hand", index], ["stock", 0] or ["discard", pile].
 
-import { MAX_RANK, WILD, aCard, cardName, shuffledDeck } from "./cards.js?v=90ea56b1";
+import { MAX_RANK, WILD, aCard, cardName, shuffledDeck } from "./cards.js?v=f55942cb";
 
 export const BUILD_PILES = 4;
 export const MAX_DISCARD_PILES = 4;

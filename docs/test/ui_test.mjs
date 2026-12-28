@@ -200,7 +200,7 @@ await import("../src/ui.js");
   };
   const text = `text/bg text/panel text/btn text/slot muted/bg muted/panel muted/slot note/bg note/panel target/bg target/panel
     danger/bg danger/panel won-text/won open-text/open trap-text/trap you/panel room/panel`;
-  const marks = "accent/bg select/bg select/panel target/slot playable/bg playable/panel stock/bg slot-line/bg";
+  const marks = "accent/bg accent/panel select/bg select/panel target/slot playable/bg playable/panel stock/bg slot-line/bg";
   for (const [name, colors] of Object.entries(themes)) {
     ok(Object.keys(colors).join() === Object.keys(themes.garden).join(), `${name} does not set the same colors as garden`);
     for (const [pairs, least] of [[text, 4.5], [marks, 3]]) {
@@ -584,6 +584,106 @@ page.disconnected = false;
   box.dispatch("scroll");
   line();
   ok(atEnd(), "the log does not follow again from the end");
+}
+
+// -- what the opponents changed, and what Auto-stock did ---------------------------------
+{
+  $("speed").value = "30";
+  tableButtons()[9].click(); // three opponents
+  await sleep(20);
+  const { session } = page;
+  session.autoStock = false;
+  const { table } = session;
+  const me = table.seats[0];
+  const build = (b) => $("builds").elements[b].elements[1];
+  const discard = (seat, p) => $("opponents").elements[seat - 1].elements[1].elements[2 + p];
+  me.hand[0] = 4;
+  me.stock[me.stock.length - 1] = 2;
+  me.stock[me.stock.length - 2] = 12;
+  table.builds = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], [], [], []];
+  for (const seat of table.seats.slice(1)) seat.stock[seat.stock.length - 1] = 9;
+  table.seats[1].stock[table.seats[1].stock.length - 1] = 12; // it completes pile 1
+  page.onUpdate();
+  $("hand").elements[0].click();
+  $("mine").elements[2].elements[1].click(); // discard pile 1: your turn ends
+  ok($("hand").className.includes("waiting"), "the hand does not look like it is waiting");
+  await sleep(45);
+  const twelve = build(0).elements.find((n) => n.className === "finished");
+  ok(twelve?.src.includes("card_12"), "the 12 that completed a pile was never shown");
+  ok(build(0).className.includes("changed") && !build(0).className.includes("fading"),
+    `a pile the opponent changed is not ringed until your turn: ${build(0).className}`);
+  await sleep(200);
+  ok(session.myTurn && !$("hand").className.includes("waiting"), "the hand still looks like it is waiting");
+  ok(build(0).className.includes("changed fading"), `the ring does not fade on your turn: ${build(0).className}`);
+  ok([1, 2, 3].every((seat) => [0, 1, 2, 3].some((p) => discard(seat, p).className.includes("changed"))),
+    "an opponent's discard is not ringed");
+  ok(prompt().includes($("recap").textContent) && $("recap").textContent.includes("CPU 3"),
+    `the prompt does not tell what the opponents did: ${prompt()}`);
+  ok($("prompt").className === "against-3", `no room is kept for three opponents: ${$("prompt").className}`);
+
+  // Auto-stock says what it did.
+  session.autoStock = true;
+  me.stock[me.stock.length - 1] = 12;
+  table.builds = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], [], [], []];
+  me.stock[me.stock.length - 2] = 9;
+  me.hand[0] = 0;
+  page.onUpdate();
+  $("hand").elements[0].click();
+  build(1).click();
+  const stock = () => $("mine").elements[0].elements[1];
+  ok(session.autoPlayed === 1 && stock().className.includes("changed"), "a stockpile card moved by itself, unmarked");
+  ok(stock().elements.at(-1).textContent === String(me.stock.length), "your stockpile does not show its count");
+  session.autoStock = false;
+  $("speed").value = "0";
+}
+
+// -- a redraw waits for the finger to come up -------------------------------------------
+{
+  const card = $("hand").elements[0];
+  card.closest = () => card;
+  card.dispatch("pointerdown");
+  page.onUpdate();
+  ok($("hand").elements[0] === card, "a redraw took the card away under the finger");
+  card.dispatch("pointerup");
+  card.click();
+  ok($("hand").elements[0].attributes["aria-pressed"] === "true", "the tap was lost");
+  key("Escape");
+  const again = $("hand").elements[0];
+  again.closest = () => again;
+  again.dispatch("pointerdown");
+  page.onUpdate();
+  again.dispatch("pointercancel"); // it was a scroll
+  await sleep(90);
+  ok($("hand").elements[0] !== again, "the redraw never came");
+}
+
+// -- many items at once are one line, and a refusal does not look like news --------------
+{
+  for (const n of ["Bo Card x2", "Mulligan", "Spare Wild", "AP Point"]) page.onLog(`Received: ${n}.`, true);
+  page.onUpdate();
+  ok(prompt() === "Received 5 items: Bo Card x2, Mulligan and 2 more kinds.", `a batch of items said: ${prompt()}`);
+  key("Escape");
+  $("builds").elements[0].elements[1].click();
+  ok($("prompt").elements[0].className === "refusal", "a refusal looks like good news");
+  key("Escape");
+}
+
+// -- the goal stays up until the next table -----------------------------------------------
+{
+  const { session } = page;
+  const parts = () => $("prompt").elements.map((n) => n.className);
+  for (let n = 1; n <= 10; n += 1) if (n !== session.tableNumber) session.stats.tablesWon.add(n);
+  const { table } = session;
+  table.state = "won";
+  table.winner = 0;
+  page.afterAction();
+  ok(parts().join() === "result win goal,result win", `the win and the goal: ${parts()}`);
+  key("Escape"); // a tap clears the news, not this
+  ok(prompt().startsWith("Goal complete! You won at Table 10"), `the goal did not stay up: ${prompt()}`);
+  ok($("summary").elements[0].className === "chip done", "the goal is not marked done");
+  tableButtons()[0].click();
+  await sleep(20);
+  ok(!prompt().includes("Goal"), "the goal is still up in the next game");
 }
 
 // -- a new game comes into view, and How to play opens -----------------------------------

@@ -28,8 +28,7 @@
   --slot-line: #8abfa7;
   --you: #d4e6ff;
   --room: #c8f2cd;
-  /* Sized so a 7-card hand fits a 360px phone without scrolling sideways. */
-  --card-w: clamp(44px, calc((100vw - 56px) / 7), 76px);
+  --card-w: 76px; /* smaller on a phone: see .hand */
   --mini-w: clamp(20px, calc((100vw - 120px) / 10), 34px);
   /* Piles get more room than hand cards: there are only five in a row. */
   --pile-w: clamp(44px, calc((100vw - 80px) / 5), 84px);
@@ -220,7 +219,7 @@ main { padding: 8px 12px 24px; display: grid; gap: 12px; max-width: 1800px; marg
 @media (min-width: 980px) {
   main { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
   #side { position: sticky; top: 8px; }
-  :root { --card-w: 76px; --mini-w: 34px; --pile-w: 84px; --opp-w: 44px; }
+  :root { --mini-w: 34px; --pile-w: 84px; --opp-w: 44px; }
 }
 /* Room to spare: up to a log's width is left empty on the left, so the table is
    in the middle of the page and not of what the log leaves. */
@@ -238,6 +237,8 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
            justify-content: center; margin-bottom: 6px; }
 #summary b { color: var(--text); }
 .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.chip.done { background: var(--won); border-color: var(--won-line); color: var(--won-text); }
+#summary .chip.done b { color: inherit; }
 .chip.trap { background: var(--trap); border-color: var(--trap-line); color: var(--trap-text); }
 .chip.trap b { color: inherit; }
 
@@ -258,7 +259,6 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
   color: var(--muted);
   text-align: center;
   position: relative;
-  transition: transform .08s;
   -webkit-tap-highlight-color: transparent;
 }
 .card img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
@@ -274,18 +274,35 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 .card.new { outline: 2px dashed var(--muted); outline-offset: 1px; }
 .card.target { border-color: var(--target); box-shadow: 0 0 10px var(--target); }
 .card.selected { border-color: var(--select); transform: translateY(-6px); box-shadow: 0 0 10px var(--select); }
+/* 6px would cover the pile's own label. */
+.mine .card.selected { transform: translateY(-2px); }
 .card.discard-ok { border-color: var(--accent); }
 .card.locked { background: var(--trap); border-color: var(--trap-line); color: var(--trap-text); }
 .card.hinted { animation: pulse 1s ease-in-out 3; }
+/* A ring on what the opponents, or Auto-stock, just changed: up until your turn,
+   then it fades. ui.js sets --since, so a redraw picks it up where it was. */
+.card.changed::before { content: ""; position: absolute; inset: -6px; border: 2px solid var(--accent);
+                        border-radius: 12px; pointer-events: none; }
+.card.mini.changed::before { inset: -4px; border-radius: 6px; }
+.card.fading::before { animation: fade 2s ease-in var(--since, 0s) both; }
+@keyframes fade { 40% { opacity: 1; } to { opacity: 0; } }
+/* The 12 that completes a pile, before the pile is taken away. */
+.card .finished { position: absolute; inset: 0; border-radius: 8px; box-shadow: 0 0 0 3px var(--target);
+                  animation: finish .55s ease-in var(--since, 0s) both; }
+@keyframes finish { 64% { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.7); } }
 @keyframes pulse { 50% { box-shadow: 0 0 16px var(--select); } }
 .card .count { position: absolute; right: -4px; bottom: -6px; background: #000c; color: #fff;
                border-radius: 999px; font-size: 11px; padding: 0 5px; }
+.mine .stock .count { font-size: 14px; font-weight: 700; padding: 0 7px; right: -6px; bottom: -8px; }
 .card.mini { width: var(--mini-w); border-width: 1px; border-radius: 4px; font-size: 9px; }
 
 .pile { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .pile .label { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .mine .pile .label { max-width: var(--pile-w); white-space: normal; text-align: center; line-height: 1.15; }
 .pile .label b { color: var(--text); }
+/* The number you play to is what decides your move. */
+.builds .label { display: flex; align-items: baseline; gap: 3px; line-height: 18px; }
+.builds .label b { font-size: 16px; min-width: 1.2em; } /* two digits wide, so the piles stay put */
 .pile .under { font-size: 10px; color: var(--muted); min-height: 14px; max-width: var(--card-w);
                overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mine .stock .card:not(.empty, .playable, .selected) { border-color: var(--stock); }
@@ -306,13 +323,36 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 .pile .under { max-width: var(--pile-w); }
 
 #prompt { min-height: 2.8em; margin: 10px 0 2px; font-size: 14px; }
+.hand.waiting { opacity: .75; } /* the opponents are playing: not your turn yet */
+/* On a phone what the opponents did is told in the prompt, which keeps room for
+   it: under the buttons it is off the screen. */
+#prompt .story { display: none; }
+@media (max-width: 639px) {
+  #prompt .story { display: inline; font-size: 13px; }
+  #prompt .usual { display: none; }
+  #prompt.against-2 { min-height: 4.2em; }
+  #prompt.against-3 { min-height: 5.6em; }
+  #recap { display: none; }
+  /* Seven cards in a row, whatever the phone. */
+  .hand { gap: 4px; }
+  .hand .card { width: calc((100% - 25px) / 7); max-width: 76px; }
+  .actions button, .store button.small { min-height: 44px; }
+}
+#prompt .refusal { color: var(--danger); font-weight: 600; }
+/* How the game ended. A win pops; a loss only says so. */
+#prompt .result { display: block; width: fit-content; max-width: 100%; margin: 0 auto 6px; padding: 12px 16px;
+                  border-radius: 10px; font-size: 20px; line-height: 1.25; font-weight: 700; }
+#prompt .result.win { background: var(--won); color: var(--won-text);
+                      animation: pop .22s cubic-bezier(.2,.8,.2,1) var(--since, 0s) both; }
+#prompt .result.lose, #prompt .result.called { background: var(--panel); border: 1px solid var(--line); }
+#prompt .result.goal { font-size: 26px; }
+@keyframes pop { from { opacity: 0; transform: scale(.96); } }
 #prompt .flash { color: var(--note); font-weight: 600; }
 #prompt .called { color: var(--muted); font-weight: 700; }
 /* Under the buttons, so a longer one can't push them out from under a finger,
    and two lines tall when empty, so the tables stay put too. */
 #recap { margin: 6px 0 0; min-height: 2.8em; font-size: 12.5px; color: var(--muted); }
 #prompt .hint { color: var(--note); font-weight: 600; }
-#prompt .win { color: var(--target); font-weight: 700; }
 #prompt .lose { color: var(--danger); font-weight: 700; }
 
 .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -340,6 +380,7 @@ h2 small, summary small { text-transform: none; letter-spacing: 0; font-weight: 
 .prefs { margin-top: 14px; display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap;
          font-size: 13px; color: var(--muted); }
 .prefs select { min-height: 32px; padding: 2px 6px; }
+@media (max-width: 639px) { .prefs select { min-height: 44px; } }
 
 #side details { background: var(--panel); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; }
 summary { cursor: pointer; font-weight: 600; }
@@ -364,7 +405,9 @@ summary { cursor: pointer; font-weight: 600; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card { transition: none; }
-  .card.selected { transform: none; }
+  .card.selected, .mine .card.selected { transform: none; }
+  /* Still shown as long, but gone at once. */
+  .card.fading::before, .card .finished { animation-timing-function: step-end; }
+  #prompt .result.win { animation: none; }
   .card.hinted { animation: none; box-shadow: 0 0 14px var(--select); }
 }

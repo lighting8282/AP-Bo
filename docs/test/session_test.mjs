@@ -185,6 +185,14 @@ for (const h of fx.words.hints) {
 }
 
 {
+  const { LOCATION_NAME_TO_ID, checksText } = await import("../src/data.js");
+  const ids = ["Table 1 - Won", "Games Won: 1", "Store Slot 2", "Table 2 - Won"].map((n) => LOCATION_NAME_TO_ID[n]);
+  same(checksText(ids.slice(0, 1)), "Check sent: Table 1 - Won.", "one check");
+  same(checksText(ids.slice(0, 3)), "3 checks sent: Table 1 - Won, Games Won: 1, Store Slot 2.", "three checks");
+  same(checksText(ids), "4 checks sent: Table 1 - Won, Games Won: 1 and 2 more.", "four checks");
+}
+
+{
   // Taking back your first move: a Mulligan is allowed again.
   const s = new BoSession({});
   s.setItems(["Table 1 Unlocked", "Mulligan"]);

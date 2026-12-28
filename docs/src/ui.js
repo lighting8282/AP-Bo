@@ -7,14 +7,14 @@
 // A selected hand card plus a tap on one of your discard piles discards it and
 // ends the turn.
 
-import { WILD, cardFile, cardName } from "./cards.js?v=90ea56b1";
+import { WILD, cardFile, cardName } from "./cards.js?v=f55942cb";
 import {
   MULLIGAN, LOCKED_DISCARD, RIVAL_WILD, SPARE_WILD, STACKED_STOCK, STOCK_SHRINK, STORE_PRICES,
   TABLES, TIERS, describeTable, storeGate,
-} from "./data.js?v=90ea56b1";
-import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=90ea56b1";
-import { HUMAN, resultText, youText } from "./session.js?v=90ea56b1";
-import { BoClient, DROPPED } from "./client.js?v=90ea56b1";
+} from "./data.js?v=f55942cb";
+import { BUILD_PILES, MAX_DISCARD_PILES, PLAYING } from "./engine.js?v=f55942cb";
+import { HUMAN, resultText, youText } from "./session.js?v=f55942cb";
+import { BoClient, DROPPED } from "./client.js?v=f55942cb";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -40,6 +40,12 @@ const ui = {
   connectRun: 0,        // which Connect owns `connecting`: Cancel and Just play take it away
   room: null,           // {server, slot} of the room you are in
   recap: "",            // what the opponents just did
+  marks: new Map(),     // what just changed, "build-0" or "opp-1-2": since when, or Infinity until your turn
+  finished: new Map(),  // build piles just completed: {card, at}
+  resultOf: null,       // the result on screen, and when it came up
+  resultAt: 0,
+  pressed: 0,           // when a finger or the mouse went down on a button
+  held: 0,              // the redraw waiting for it to come up
   fresh: null,          // hand cards from this index on were just drawn
   pileKey: "",          // "build" after B, "discard" after D: the next 1-4 picks one
   lostFocus: "",        // the control the keyboard was on when a redraw took it away
@@ -105,6 +111,76 @@ function clearFlash() {
   clearTimeout(ui.flashTimer);
 }
 
+// -- motion ------------------------------------------------------------------
+const MARK_MS = 2000;   // the ring on a pile that changed, as in style.css
+const FINISH_MS = 550;  // the 12 on a completed pile, as in style.css
+
+/** Pick up an animation where the last redraw left it: each one is a new element. */
+function since(node, at) {
+  node.style.setProperty?.("--since", `${at - Date.now()}ms`);
+}
+
+const mark = (key) => ui.marks.set(key, ui.busy ? Infinity : Date.now());
+const isMarked = (key) => ui.marks.has(key) && Date.now() - ui.marks.get(key) < MARK_MS;
+
+/** Your turn again: the rings start to fade. */
+function fadeMarks() {
+  for (const [key, at] of ui.marks) if (at === Infinity) ui.marks.set(key, Date.now());
+}
+
+function clearMarks() {
+  ui.marks.clear();
+  ui.finished.clear();
+}
+
+/** Ring what opponents changed, and show the 12 a completed pile takes away. */
+function markEvents(events) {
+  let last = null;
+  for (const { seat, text } of events) {
+    const played = /^plays (W|\d+)\b.* onto build pile (\d)$/.exec(text);
+    const done = /^completes build pile (\d)$/.exec(text);
+    const discarded = /^discards .* to discard pile (\d)$/.exec(text);
+    if (played) last = played[1] === "W" ? WILD : Number(played[1]);
+    if (done) ui.finished.set(Number(done[1]) - 1, { card: last, at: Date.now() });
+    if (seat === HUMAN || seat < 0) continue;
+    if (played) mark(`build-${played[2] - 1}`);
+    if (discarded) mark(`opp-${seat}-${discarded[1] - 1}`);
+  }
+}
+
+/** Auto-stock moved your stockpile by itself: ring it and where it went. */
+function markAutoStock() {
+  const { table, autoPlayed } = session();
+  if (!table || !autoPlayed) return "";
+  mark("stock");
+  table.events.filter((e) => e.seat === HUMAN && e.text.includes("from the stockpile")).slice(-autoPlayed)
+    .forEach((e) => mark(`build-${/onto build pile (\d)/.exec(e.text)[1] - 1}`));
+  return `Auto-stock played ${plural(autoPlayed, "card")}.`;
+}
+
+const still = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+
+function animate(node, frames, duration) {
+  if (!still()) node?.animate?.(frames, { duration, easing: "cubic-bezier(.2,.8,.2,1)" });
+}
+
+const placeOf = (key) => focusables.get(key)?.getBoundingClientRect?.();
+
+/** Slide the card now on `key` over from where it was. Never holds up a tap. */
+function travel(from, key) {
+  const node = focusables.get(key);
+  const to = placeOf(key);
+  const faces = node?.querySelectorAll?.("img") ?? [];
+  if (!from || !to || !faces.length) return;
+  const move = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})`;
+  node.style.zIndex = 3; // over the piles beside it
+  // The last face is the one on top: the 12 of a pile just completed.
+  animate(faces[faces.length - 1], [{ transformOrigin: "0 0", transform: move }, { transformOrigin: "0 0", transform: "none" }], 180);
+}
+
+const shake = (key) => animate(focusables.get(key),
+  [0, 4, -4, 2, 0].map((x) => ({ transform: `translateX(${x}px)` })), 150);
+
 function drainEvents() {
   const s = session();
   const t = s.table;
@@ -114,7 +190,9 @@ function drainEvents() {
     ui.eventCursor = 0;
   }
   ui.eventCursor = Math.min(ui.eventCursor, t.events.length); // an undo shortens it
-  for (const e of t.events.slice(ui.eventCursor)) {
+  const fresh = t.events.slice(ui.eventCursor);
+  markEvents(fresh);
+  for (const e of fresh) {
     if (e.seat === HUMAN) log(youText(e.text), "you");
     else log(e.seat < 0 ? e.text : `${t.seats[e.seat].name} ${e.text}`);
   }
@@ -180,6 +258,7 @@ async function runOpponents(since = null) {
   const from = since ?? (s.table ? s.table.events.length : 0);
   ui.busy = true;
   ui.recap = "";
+  ui.marks.clear();
   render();
   while (s.table && s.table.state === PLAYING && s.table.current !== HUMAN) {
     if (delay) await new Promise((r) => setTimeout(r, delay));
@@ -188,6 +267,7 @@ async function runOpponents(since = null) {
       // holds it: returning with it set disabled every table and action
       // until a reload.
       if (ui.run === run) ui.busy = false;
+      clearMarks();
       render();
       return;
     }
@@ -195,8 +275,9 @@ async function runOpponents(since = null) {
     drainEvents();
     render();
   }
-  if (s.table) ui.recap = turnSummary(s.table, from);
+  if (s.table) ui.recap = [turnSummary(s.table, from), markAutoStock()].filter(Boolean).join(" ");
   ui.busy = false;
+  fadeMarks();
   client.afterAction();
   drainEvents();
 }
@@ -232,6 +313,7 @@ function act(name) {
       attempt(() => { ui.hint = s.hint(); });
       break;
     case "undo":
+      clearMarks();
       if (attempt(() => s.undo())) log("You take back your last play.", "you");
       break;
     case "auto": {
@@ -245,6 +327,7 @@ function act(name) {
     case "autogame":
       ui.recap = ""; // it told of a turn long gone by the end
       attempt(() => s.autoGame());
+      clearMarks(); // a whole game at once: every pile changed
       break;
     case "mulligan":
       if (attempt(() => s.mulligan())) {
@@ -288,6 +371,8 @@ function startTable(n) {
   if (attempt(() => s.start(n))) {
     ui.recap = "";
     ui.fresh = null;
+    client.goalNews = false;
+    clearMarks();
     log(`-- Table ${n}: ${describeTable(n)}`, "sys");
     for (const note of s.trapNotes) {
       log(`Trap: ${note}`, "sys");
@@ -296,6 +381,7 @@ function startTable(n) {
     client.save();
     s.afterHumanAction();
     drainEvents();
+    ui.recap = markAutoStock();
     client.afterAction();
     showBoard();
     return;
@@ -310,6 +396,8 @@ function showBoard() {
 }
 
 const sameSource = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
+/** The key of a source's own card, as render() names it. */
+const focusOf = ([kind, i]) => (kind === "stock" ? "stock" : `${kind}-${i}`);
 const fitsAny = (t, card) => card !== null && card !== undefined && [0, 1, 2, 3].some((b) => t.fits(card, b));
 
 function select(source) {
@@ -320,16 +408,23 @@ function select(source) {
   clearFlash();
   ui.selected = sameSource(ui.selected, source) ? null : source;
   render();
+  if (ui.selected && source[0] === "hand") {
+    animate(focusables.get(focusOf(source)), [{ transform: "none" }, { transform: "translateY(-6px)" }], 80);
+  }
 }
 
 function play(source, build) {
   const s = session();
   clearFlash();
   const refills = s.table.refills;
+  const from = placeOf(focusOf(source));
   if (attempt(() => s.play(source, build))) {
+    markAutoStock();
     // A hand played empty is refilled: every card in it is new.
     ui.fresh = s.table && s.table.refills !== refills && s.myTurn ? 0 : null;
+    const covered = s.autoPlayed > 0; // Auto-stock may have put its card on yours
     client.afterAction();
+    if (!covered) travel(from, `build-${build}`);
     return true;
   }
   return false;
@@ -347,6 +442,7 @@ function clickBuild(b) {
   if (!play(source, b)) {
     ui.selected = source; // the wrong pile: keep the card, to try another
     render();
+    shake(`build-${b}`);
   }
 }
 
@@ -356,12 +452,16 @@ function clickDiscard(p) {
   if (ui.selected && ui.selected[0] === "hand") {
     const source = ui.selected;
     ui.selected = null;
+    const from = placeOf(focusOf(source));
+    clearFlash();
     if (attempt(() => s.discard(source[1], p))) {
       ui.fresh = s.table ? s.table.seats[HUMAN].hand.length : null;
       runOpponents();
+      travel(from, `discard-${p}`);
     } else {
       ui.selected = source;
       render();
+      shake(`discard-${p}`);
     }
     return;
   }
@@ -370,6 +470,7 @@ function clickDiscard(p) {
     flash(ui.selected ? "Only hand cards can be discarded."
       : "Select a hand card first, then the discard pile to put it on.");
     render();
+    shake(`discard-${p}`);
     return;
   }
   select(["discard", p]);
@@ -381,7 +482,7 @@ let focusables = new Map();
 
 function cardEl(card, {
   cls = "", empty = "", mini = false, onClick = null, count = null, label = "", focus = "",
-  selected = null,
+  selected = null, marked = "", finished = null,
 } = {}) {
   const node = el(onClick ? "button" : "div", `card ${mini ? "mini " : ""}${cls}`);
   if (onClick) {
@@ -406,6 +507,18 @@ function cardEl(card, {
   }
   if (selected !== null) node.setAttribute("aria-pressed", String(selected));
   if (count !== null) node.append(el("span", "count", String(count)));
+  if (finished) {
+    const last = el("img", "finished");
+    last.src = `assets/cards/${cardFile(finished.card)}`;
+    last.alt = "";
+    since(last, finished.at);
+    node.append(last);
+  }
+  if (marked && isMarked(marked)) {
+    const at = ui.marks.get(marked);
+    node.className += at === Infinity ? " changed" : " changed fading";
+    if (at !== Infinity) since(node, at);
+  }
   if (focus) {
     node.dataset.focus = focus;
     focusables.set(focus, node);
@@ -420,7 +533,35 @@ function targets(t) {
   return new Set([0, 1, 2, 3].filter((b) => t.fits(card, b)));
 }
 
+/**
+ * A redraw between press and release takes the button away, and the tap with
+ * it: wait for the release. Not for long: a release can go missing.
+ */
+const HOLD_MS = 1000;
+function holdRender() {
+  if (!ui.pressed || Date.now() - ui.pressed >= HOLD_MS) return false;
+  ui.held ||= setTimeout(flushRender, HOLD_MS);
+  return true;
+}
+function flushRender() {
+  if (!ui.held) return;
+  ui.pressed = 0;
+  render();
+}
+document.addEventListener("pointerdown", (event) => {
+  if (event.target.closest?.("button")) ui.pressed = Date.now();
+}, true);
+for (const type of ["pointerup", "pointercancel"]) {
+  document.addEventListener(type, () => {
+    ui.pressed = 0;
+    if (ui.held) setTimeout(flushRender, 60); // after the click this may be
+  }, true);
+}
+
 function render() {
+  if (holdRender()) return;
+  clearTimeout(ui.held);
+  ui.held = 0;
   const s = session();
   const t = s.table;
   const focused = document.activeElement;
@@ -503,8 +644,8 @@ function renderSummary(s) {
     if (title) span.title = title;
     box.append(span);
   };
-  const goal = el("span", "chip");
-  goal.append(el("b", "", s.goalText));
+  const goal = el("span", s.goalMet ? "chip done" : "chip");
+  goal.append(el("b", "", `${s.goalMet ? "✓ " : ""}${s.goalText}`));
   box.append(goal);
   add("Won", `${s.stats.gamesWon}/${s.stats.gamesPlayed}`,
     "Games won out of games played. A called game (nobody out) counts as neither.");
@@ -552,7 +693,7 @@ function renderOpponents(t) {
     for (let p = 0; p < MAX_DISCARD_PILES; p += 1) {
       const top = seat.discardTop(p);
       cards.append(cardEl(top, {
-        mini: true, count: seat.discards[p].length || null,
+        mini: true, count: seat.discards[p].length || null, marked: `opp-${i}-${p}`,
         label: top === null ? `${seat.name} discard pile ${p + 1}, empty`
           : `${seat.name} discard pile ${p + 1}, ${plural(seat.discards[p].length, "card")}, top ${spoken(top)}`,
       }));
@@ -578,11 +719,13 @@ function renderBuilds(t) {
     label.append(`#${b + 1} · needs `, el("b", "", String(t.needed(b))));
     let cls = glow.has(b) ? "target" : "";
     if (ui.hint && ui.hint.build === b) cls += " hinted";
+    const finished = ui.finished.get(b);
     const what = top === null ? "empty" : `top ${top === WILD ? `wild as ${t.builds[b].length}` : top}`;
     pile.append(label, cardEl(top, {
       cls, empty: "", onClick: () => clickBuild(b), count: t.builds[b].length || null,
       label: `Build pile ${b + 1}, ${what}, needs ${t.needed(b)}${glow.has(b) ? ", the selected card fits" : ""}`,
-      focus: `build-${b}`,
+      focus: `build-${b}`, marked: `build-${b}`,
+      finished: finished && Date.now() - finished.at < FINISH_MS ? finished : null,
     }));
     box.append(pile);
   }
@@ -604,12 +747,13 @@ function renderMine(t) {
   const myTurn = s.myTurn && !ui.busy;
   const hint = ui.hint?.source;
   const stock = el("div", "pile stock");
-  stock.append(el("span", "label", `Stock (${me.stock.length})`));
+  stock.append(el("span", "label", "Stockpile"));
   const stockFits = myTurn && fitsAny(t, me.stockTop);
   let stockCls = sameSource(ui.selected, ["stock", 0]) ? "selected" : stockFits ? "playable" : "";
   if (sameSource(hint, ["stock", 0])) stockCls += " hinted";
   stock.append(cardEl(me.stockTop, {
-    cls: stockCls, empty: "empty", onClick: () => select(["stock", 0]),
+    cls: stockCls, empty: "empty", onClick: () => select(["stock", 0]), marked: "stock",
+    count: me.stock.length || null,
     label: me.stockTop === null ? "Your stockpile, empty"
       : `Your stockpile, ${me.stock.length} left, top ${spoken(me.stockTop)}${stockFits ? ", fits a build pile" : ""}`,
     focus: "stock", selected: sameSource(ui.selected, ["stock", 0]) ?? false,
@@ -656,6 +800,7 @@ function renderMine(t) {
 function renderHand(t) {
   const box = $("hand");
   box.replaceChildren();
+  box.className = ui.busy ? "row hand waiting" : "row hand";
   if (!t) return;
   const me = t.seats[HUMAN];
   const myTurn = session().myTurn && !ui.busy;
@@ -681,22 +826,59 @@ function pileList(builds) {
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0];
 }
 
+/**
+ * The news to show, a string or a refusal each. A pile of items at once is
+ * told in one line, or it pushes the buttons away.
+ */
+function newsParts() {
+  const parts = ui.flash && ui.flash.until > Date.now() ? ui.flash.parts : [];
+  const out = [];
+  const group = (start, tell) => {
+    const same = parts.filter((p) => p.text.startsWith(start));
+    if (same.length > 3) out.push({ text: tell(same.map((p) => p.text.slice(start.length))) });
+    else out.push(...same);
+  };
+  group("Received: ", (texts) => {
+    const names = texts.map((text) => text.split(".")[0]);
+    const total = names.reduce((n, name) => n + Number(/ x(\d+)$/.exec(name)?.[1] ?? 1), 0);
+    const opened = texts.map((text) => text.slice(text.indexOf(".") + 1).trim()).filter(Boolean);
+    return [`Received ${total} items: ${names.slice(0, 2).join(", ")} and ${names.length - 2} more kinds.`, ...opened.slice(-1)].join(" ");
+  });
+  group("Table ", (texts) => `${texts.length} tables unlocked: ${texts.map((text) => text.split(" ")[0]).join(", ")}.`);
+  return [...parts.filter((p) => !/^(Received: |Table )/.test(p.text)), ...out];
+}
+
 function renderPrompt(s, t) {
   const box = $("prompt");
   box.replaceChildren();
   const span = (cls, text) => box.append(el("span", cls, text));
-  const news = ui.flash && ui.flash.until > Date.now() ? ui.flash.parts.map((p) => p.text).join(" ") : "";
+  const parts = newsParts();
+  const news = parts.map((p) => p.text).join(" ");
+  const tell = () => parts.forEach((p, i) => span(p.refusal ? "refusal" : "flash", `${i ? " " : ""}${p.text}`));
+  // The opponents' moves are told here on a phone: room for them from the start.
+  box.className = t && t.state === PLAYING ? `against-${t.seats.length - 1}` : "";
   // Your next tap clears the news of the drop, and on a phone the header that
   // also says it is off the screen: this stays until you reconnect.
   if (client.disconnected && !news.includes(DROPPED)) span("lose", "Disconnected: play doesn't count. ");
   if (t && t.state !== PLAYING) {
     // The result stays up: news goes after it, not over it.
     const r = s.lastResult;
-    if (r) span(r.won ? "win" : r.lost ? "lose" : "called", `${resultText(r)} `);
-    if (news) span("flash", `${news} `);
-    box.append("Pick a table to play again.");
+    if (r) {
+      if (ui.resultOf !== r) [ui.resultOf, ui.resultAt] = [r, Date.now()];
+      const kind = r.won ? "win" : r.lost ? "lose" : "called";
+      if (client.goalNews) {
+        const goal = el("span", "result win goal", "Goal complete! ");
+        since(goal, ui.resultAt);
+        box.append(goal);
+      }
+      const result = el("span", `result ${kind}`, `${resultText(r)} `);
+      since(result, ui.resultAt);
+      box.append(result);
+    }
+    tell();
+    box.append(`${news ? " " : ""}Pick a table to play again.`);
   } else if (news) {
-    span("flash", news);
+    tell();
   } else if (ui.pileKey) {
     box.append(`Press 1-4 for a ${ui.pileKey} pile.`);
   } else if (!t) {
@@ -725,9 +907,12 @@ function renderPrompt(s, t) {
       + `${s.pending(SPARE_WILD) ? "use a Spare Wild, or " : ""}press Auto turn to pass.`);
   } else {
     // Two lines on a phone either way, or the buttons would move.
-    box.append(s.turnNumber === 1
+    const first = s.turnNumber === 1;
+    span(ui.recap && !first ? "usual" : "", first
       ? "Your turn. Play cards, then discard one to end it. First to empty their stockpile wins."
       : "Your turn. Play onto the build piles; end your turn by discarding a hand card.");
+    // On a phone the line under the buttons is off the screen: style.css shows one or the other.
+    if (ui.recap && !first) span("story", `Your turn. ${ui.recap}`);
   }
   $("recap").textContent = t && ui.recap ? ui.recap : "";
 }
@@ -813,9 +998,9 @@ function renderStore(s) {
     focusables.set(`slot-${slot}`, b);
     b.addEventListener("click", () => {
       try {
-        client.buy(slot);
         clearFlash();
         log(`Bought store slot ${slot}.`, "sys");
+        client.buy(slot); // says which check it sent
       } catch (err) {
         log(err.message, "sys");
         flash(err.message);

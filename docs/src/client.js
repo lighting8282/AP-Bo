@@ -5,12 +5,12 @@
 // on one slot. Nothing is saved until the restore has landed, or the empty
 // stats built on connect would overwrite the real ones.
 
-import { Client } from "../node_modules/archipelago.js/dist/index.js?v=90ea56b1";
+import { Client } from "../node_modules/archipelago.js/dist/index.js?v=f55942cb";
 
 import {
-  AP_POINT, DISCARD_PILE, GAME_NAME, TABLE_COUNT, tableUnlock,
-} from "./data.js?v=90ea56b1";
-import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=90ea56b1";
+  AP_POINT, DISCARD_PILE, GAME_NAME, TABLE_COUNT, checksText, tableUnlock,
+} from "./data.js?v=f55942cb";
+import { GOAL_ALL_TABLES, BoSession, Stats, resultText } from "./session.js?v=f55942cb";
 
 /** Free play is the printed game: every table open, four discard piles. */
 const FREE_PLAY_SLOT = Object.freeze({ goal: GOAL_ALL_TABLES, checks_per_table: 3, store_slots: 0 });
@@ -111,6 +111,7 @@ export class BoClient {
     this.restoreState = "needed";
     this.goalSent = false;
     this.goalKnown = false; // the goal was already met when you connected
+    this.goalNews = false; // just reached: said until the next table starts
     this.killed = false;
     this.slotName = "";
     this.connectError = ""; // why the last attempt failed, until it is old news
@@ -177,6 +178,7 @@ export class BoClient {
     this.client.socket.disconnect();
     this.offline = true;
     this.goalSent = false;
+    this.goalNews = false;
     this.session = new BoSession(FREE_PLAY_SLOT);
     this.session.setItems(FREE_PLAY_ITEMS);
     this.session.autoStock = this.autoStockPref;
@@ -325,6 +327,7 @@ export class BoClient {
   /** Settle a finished game, send new checks, save, and trip the goal. */
   afterAction() {
     const s = this.session;
+    const metBefore = s.goalMet;
     let changed = false;
     if (s.gameOver && !s.lastResult) {
       const result = s.settle();
@@ -343,7 +346,7 @@ export class BoClient {
       const fresh = s.newChecks();
       if (fresh.length && this.connected) {
         this.client.check(...fresh);
-        this.onLog(`Sending ${fresh.length} ${fresh.length === 1 ? "check" : "checks"}.`);
+        this.onLog(checksText(fresh), true);
         changed = true;
       }
     }
@@ -351,8 +354,9 @@ export class BoClient {
     if (s.goalMet && !this.goalSent && this.connected) {
       this.client.goal();
       this.goalSent = true;
-      if (!this.goalKnown) this.onLog("Goal complete!", true);
+      if (!this.goalKnown) this.#reachGoal();
     }
+    if (this.offline && s.goalMet && !metBefore) this.#reachGoal();
     this.onUpdate();
   }
 
@@ -370,6 +374,11 @@ export class BoClient {
     } catch {
       return false;
     }
+  }
+
+  #reachGoal() {
+    this.goalNews = true;
+    this.onLog("Goal complete!");
   }
 
   setAutoStock(on) {

@@ -216,7 +216,8 @@ for (const before of [true, false]) {
   c.session.stats.tablesWon.add(10);
   c.afterAction();
   ok(r.sent.some(([what]) => what === "goal"), "the goal was not sent");
-  ok(news(said).includes("Goal complete!") === !before, `goal met before: ${before}, news: ${news(said)}`);
+  ok(c.goalNews === !before && said.some(([t]) => t === "Goal complete!") === !before, `goal met before: ${before}, news: ${c.goalNews}`);
+  ok(before || news(said).includes("Check sent: Table 10 - Won."), `the check sent is not named: ${news(said)}`);
 }
 
 for (const f of failures) console.log(`FAIL ${f}`);

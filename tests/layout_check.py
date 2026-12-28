@@ -164,6 +164,18 @@ for name, size in (("640 wide", (628, 475)), ("640 wide and tall", (628, 900)),
     ctx.disconnected = False
     click(view, cards(view.hand)[0].children[0])
     check(view.selected == ("hand", 0), f"{name}: a click on the first hand card selected {view.selected}")
+    ctx.notices.clear()
+    view.selected = None
+    draw()
+    at = view.actions.y - view.board.top
+    s.discard(0, 0)
+    draw()
+    if s.my_turn:
+        shown("opponents moved", "actions", *(["recap"] if size[0] > 700 else []))  # below that it scrolls
+        check(view.recap.text == s.recap and s.recap.count("CPU ") == 3, f"{name}: the recap says {view.recap.text!r}")
+        check(view.actions.y - view.board.top == at, f"{name}: the recap moved the buttons")
+        ringed = [w for w in view.opponents.walk() if isinstance(w, gm.Framed) and tuple(w._color.rgba) == gm.CHANGED]
+        check(len(ringed) >= 1, f"{name}: no opponent's discard is ringed")
     s.forfeit()
     s.settle()
     draw()

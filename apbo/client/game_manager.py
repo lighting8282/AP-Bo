@@ -73,6 +73,7 @@ PLAYABLE = (0.26, 0.54, 0.34, 1)  # this card fits a build pile
 STOCK = (0.45, 0.3, 0.1, 1)
 NEUTRAL = (0.16, 0.16, 0.19, 1)
 LOCKED = (0.35, 0.12, 0.12, 1)
+CHANGED = (0.61, 0.83, 1.0, 1)  # an opponent just played or discarded here
 
 _textures: dict[str, object] = {}
 
@@ -182,6 +183,12 @@ class BoView(BoxLayout):
         self.news = wrapped("14sp", 20)
         self.status = wrapped("14sp", 20)
         self.actions = BoxLayout(size_hint_y=None, height=34, spacing=4)
+        #: What the opponents just did. Under the buttons, and two lines tall
+        #: while a game is on, so neither they nor the tables move.
+        self.recap = Label(size_hint_y=None, height=0, halign="left", valign="top", font_size="12sp",
+                           color=(0.8, 0.8, 0.8, 1))
+        self.recap.bind(width=lambda w, width: setattr(w, "text_size", (width, None)),
+                        texture_size=lambda *_: self._size_recap())
         self.tables = GridLayout(cols=TABLE_COUNT, spacing=3, size_hint_y=None, height=46)
         self.store = BoxLayout(size_hint_y=None, height=0, spacing=3)
         self.tables_caption = caption("[b]Tables[/b] -- click to sit down")
@@ -247,7 +254,7 @@ class BoView(BoxLayout):
         head = [None, None, None] if short else self.captions
         for w in (self.header, self.subheader, self.opponents, head[0], self.builds,
                   head[1], self.mine, head[2], self.hand, self.news, self.status,
-                  self.actions, self.tables_caption, self.tables, self.store):
+                  self.actions, self.recap, self.tables_caption, self.tables, self.store):
             if w is not None:
                 self.board.add_widget(w)
         if self.log.parent is not None:
@@ -260,6 +267,9 @@ class BoView(BoxLayout):
             self.add_widget(self.log)
         if self._signature is not None:
             self.refresh(force=True)
+
+    def _size_recap(self) -> None:
+        self.recap.height = 0 if self.session.table is None else max(32, self.recap.texture_size[1])
 
     def _show(self, widget) -> None:
         if self.board.height > self.scroll.height:
@@ -496,6 +506,8 @@ class BoView(BoxLayout):
         # No game, no room for one: that leaves the tables in view.
         self.opponents.height = 0
         self.hand.height = 0 if t is None else self.card_h + 8
+        self.recap.text = "" if t is None else s.recap
+        self._size_recap()
         self._render_opponents(t)
         self._render_builds(t)
         self._render_mine(t)
@@ -544,7 +556,12 @@ class BoView(BoxLayout):
             row.add_widget(Widget(size_hint_x=None, width=6))
             for p in range(MAX_DISCARD_PILES):
                 top = seat.discard_top(p)
-                row.add_widget(card_widget(top, text="", size_hint_x=None, width=card_w))
+                if ("discard", i, p) in self.session.changed:
+                    f = Framed(CHANGED, size_hint_x=None, width=card_w)
+                    f.add_widget(card_widget(top, text=""))
+                    row.add_widget(f)
+                else:
+                    row.add_widget(card_widget(top, text="", size_hint_x=None, width=card_w))
             box.add_widget(row)
             self.opponents.add_widget(box)
         self.opponents.add_widget(Widget())
@@ -571,7 +588,8 @@ class BoView(BoxLayout):
             pile = t.builds[b]
             top = pile[-1] if pile else None
             col.add_widget(caption(f"Pile {b + 1}: needs [b]{t.needed(b)}[/b]  ({len(pile)})"))
-            frame = Framed(TARGET, "target") if b in targets else Framed()
+            frame = (Framed(TARGET, "target") if b in targets
+                     else Framed(CHANGED if ("build", b) in self.session.changed else NEUTRAL))
             label = f"empty\nneeds 1"
             w = card_widget(top, on_press=lambda b=b: self.click_build(b), text=label)
             frame.add_widget(w)
@@ -676,8 +694,9 @@ class BoView(BoxLayout):
             color = "88ee88" if r and r.won else "ff8888" if r and r.lost else "bbbbbb"
             text = escape_markup(str(r)) if r else "Game over."
             prompt = f"[color={color}][b]{text}[/b][/color]  Pick a table to play again."
-            if notices == str(r):
-                news = ""  # already said, in color
+            if r and str(r) in notices:  # already said, in color
+                rest = notices.replace(str(r), "").strip()
+                news = f"[color=ffd479]{escape_markup(rest)}[/color]" if rest else ""
         elif not s.my_turn:
             prompt = "Opponents are playing..."
         elif self.selected is None and not t.seat.hand:

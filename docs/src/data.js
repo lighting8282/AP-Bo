@@ -72,6 +72,16 @@ export const LOCATION_NAME_TO_ID = (() => {
   return out;
 })();
 
+const LOCATION_ID_TO_NAME = new Map(Object.entries(LOCATION_NAME_TO_ID).map(([name, id]) => [id, name]));
+
+/** "Check sent: Table 1 - Won.", naming three at most. Mirrors data.py. */
+export function checksText(ids) {
+  const names = ids.map((id) => LOCATION_ID_TO_NAME.get(id));
+  const more = names.length > 3 ? ` and ${names.length - 2} more` : "";
+  return `${names.length === 1 ? "Check" : `${names.length} checks`} sent: `
+    + `${(more ? names.slice(0, 2) : names).join(", ")}${more}.`;
+}
+
 /** The ten tables: opponent AI levels, and stockpile size. */
 export const TABLES = {
   1: { opponents: ["easy"], stock: 10 },

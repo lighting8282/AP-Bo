@@ -8,11 +8,11 @@ import {
   SHRINK_STEP, BO_CARD, BO_CARD_POWER_CAP, SPARE_WILD, STACKED_STOCK, STACK_STEP, STOCK_PLAYED_MILESTONES,
   MAX_STORE_SLOTS, STOCK_SHRINK, STORE_PRICES, TABLES, TABLE_COUNT, TIERS, gamesWonName, pilesName,
   stockPlayedName, storeGate, storeLocationName, tableLocationName, tableUnlock,
-} from "./data.js?v=90ea56b1";
-import { WILD } from "./cards.js?v=90ea56b1";
-import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=90ea56b1";
-import { FORFEITED, PLAYING, Seat, Table } from "./engine.js?v=90ea56b1";
-import { Rng } from "./rng.js?v=90ea56b1";
+} from "./data.js?v=f55942cb";
+import { WILD } from "./cards.js?v=f55942cb";
+import { autoplay, bestPlan, chooseDiscard, takeTurn } from "./ai.js?v=f55942cb";
+import { FORFEITED, PLAYING, Seat, Table } from "./engine.js?v=f55942cb";
+import { Rng } from "./rng.js?v=f55942cb";
 
 export const PAYLOAD_VERSION = 1;
 export const HUMAN = 0;
@@ -135,6 +135,7 @@ export class BoSession {
     this.undoStack = [];
     this.mulliganOpen = false;
     this.autoStock = false;
+    this.autoPlayed = 0; // stockpile cards Auto-stock played after the last move
     this.trapNotes = [];
     // The discard pile a Locked Discard took this game, if it did. The others
     // you lack are not locked, only not opened yet.
@@ -341,6 +342,7 @@ export class BoSession {
   opponentStep() {
     const t = this.table;
     if (!t || t.state !== PLAYING || t.current === HUMAN) return false;
+    this.autoPlayed = 0;
     this.syncReserve();
     takeTurn(t, this.levels[t.current]);
     if (t.state === PLAYING && t.current === HUMAN) this.afterHumanAction();
@@ -353,6 +355,7 @@ export class BoSession {
 
   afterHumanAction() {
     const t = this.table;
+    this.autoPlayed = 0;
     if (!(this.autoStock && t.state === PLAYING && t.current === HUMAN)) return;
     const seat = t.seat;
     while (t.state === PLAYING && seat.stockTop !== null && seat.stockTop !== WILD) {
@@ -360,6 +363,7 @@ export class BoSession {
       if (!fit.length) break;
       this.undoStack = [];
       t.play(["stock", 0], fit[0]);
+      this.autoPlayed += 1;
     }
   }
 

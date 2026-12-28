@@ -21,7 +21,7 @@ from ..data import (
 from ..game.cards import card_name
 from ..game.engine import BUILD_PILES, State
 from ..game.tables import TABLES
-from .session import DROPPED, HUMAN, BoSession, you_text
+from .session import DROPPED, HUMAN, BoSession, checks_text, you_text
 
 
 def parse_source(text: str):
@@ -92,7 +92,8 @@ class BoCommandProcessor(ClientCommandProcessor):
             s.start(n)
             # As the browser does: a natural stockpile top that fits goes
             # up at the deal, not after your first move.
-            s._after_human_action()
+            auto = s._after_human_action()
+            s.recap = f"Auto-stock played {auto} {'card' if auto == 1 else 'cards'}." if auto else ""
 
         if self._try(sit, number):
             self.output(f"Table {number}: {TABLES[number].description}")
@@ -428,6 +429,7 @@ class BoContext(CommonContext):
         if new:
             self.pending_locations.extend(new)
             self.save_pending = True
+            self.notify(checks_text(new))
         # A trap sprung at the deal, a Mulligan or a Spare Wild is spent now,
         # not when the game ends. The browser saves it at once; without this
         # a closed or reconnected client gave the item back.

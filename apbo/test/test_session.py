@@ -1,10 +1,10 @@
 import random
 import unittest
 
-from ..client.session import HUMAN, BoSession, Stats
+from ..client.session import HUMAN, BoSession, Stats, changed_piles, checks_text, turn_summary
 from ..data import LOCATION_NAME_TO_ID
 from ..game import ai
-from ..game.engine import Seat, State, Table
+from ..game.engine import Event, Seat, State, Table
 
 
 def session(**slot) -> BoSession:
@@ -63,6 +63,53 @@ class TestSession(unittest.TestCase):
         s.undo()
         self.assertEqual(s.table.seat.hand, before)
         self.assertFalse(s.can_undo)
+
+    def test_checks_text(self) -> None:
+        ids = [LOCATION_NAME_TO_ID[n] for n in ("Table 1 - Won", "Games Won: 1", "Store Slot 2", "Table 2 - Won")]
+        self.assertEqual(checks_text(ids[:1]), "Check sent: Table 1 - Won.")
+        self.assertEqual(checks_text(ids[:3]), "3 checks sent: Table 1 - Won, Games Won: 1, Store Slot 2.")
+        self.assertEqual(checks_text(ids), "4 checks sent: Table 1 - Won, Games Won: 1 and 2 more.")
+
+    def test_recap_tells_what_opponents_did(self) -> None:
+        s = session()
+        t = s.start(1)
+        t.events[:] = [Event(0, "discards 4 to discard pile 1"),
+                       Event(1, "plays 1 from hand onto build pile 2"),
+                       Event(1, "plays W as 2 from the stockpile onto build pile 2"),
+                       Event(-1, "Finished piles are shuffled back into the deck."),
+                       Event(1, "discards 8 to discard pile 3"),
+                       Event(0, "plays 3 from the stockpile onto build pile 2")]
+        self.assertEqual(turn_summary(t, 1), "CPU 1 played 2 cards (1 from the stockpile), then discarded 8.")
+        self.assertEqual(turn_summary(t, 0), "You discarded 4. CPU 1 played 2 cards (1 from the stockpile), "
+                                             "then discarded 8.")
+        self.assertEqual(changed_piles(t, 0), {("build", 1), ("discard", 1, 2)})
+
+    def test_recap_is_kept_until_you_move_on(self) -> None:
+        s = session()
+        s.set_items([f"Table {n} Unlocked" for n in range(1, 11)])
+        s.rng = random.Random(5)
+        s.start(10)
+        s.discard(0, 0)
+        self.assertEqual(s.recap.count("CPU "), 3)
+        self.assertTrue(any(key[0] == "discard" for key in s.changed))
+        s.table.seat.hand[0] = 0  # a wild
+        s.play(("hand", 0), 0)
+        self.assertFalse(s.changed)
+        self.assertIn("CPU 1", s.recap)
+        s.auto_game()
+        self.assertFalse(s.recap or s.changed)
+
+    def test_recap_names_auto_stock(self) -> None:
+        s = session()
+        s.auto_stock = True
+        s.start(1)
+        s.table.seat.stock[-1] = 5  # nothing for it yet
+        s.table.builds = [[1, 2, 3], [1, 2, 3], [1, 2, 3], [1, 2, 3]]
+        opponent = s.table.seats[1]
+        opponent.stock = [12, 4]  # it plays the 4 that yours was waiting for
+        s.table.seat.stock[-2] = 12
+        s.discard(0, 0)
+        self.assertIn("Auto-stock played 1 card.", s.recap)
 
     def test_undoing_the_first_move_allows_a_mulligan_again(self) -> None:
         s = session()

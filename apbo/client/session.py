@@ -164,6 +164,67 @@ class Result:
                 "It doesn't count as a loss.")
 
 
+_ID_TO_LOCATION_NAME = {i: name for name, i in LOCATION_NAME_TO_ID.items()}
+
+
+def checks_text(ids: list[int]) -> str:
+    """"Check sent: Table 1 - Won.", naming three at most. The browser's
+    checksText says the same."""
+    names = [_ID_TO_LOCATION_NAME[i] for i in ids]
+    more = f" and {len(names) - 2} more" if len(names) > 3 else ""
+    what = "Check" if len(names) == 1 else f"{len(names)} checks"
+    return f"{what} sent: {', '.join(names[:2] if more else names)}{more}."
+
+
+def turn_summary(table: Table, start: int) -> str:
+    """What each seat did from event `start` on, one sentence each: "CPU 1
+    played 3 cards (1 from the stockpile), then discarded 8." Yours only if it
+    came first (Auto turn). The browser's turnSummary says the same."""
+    per: dict[int, dict] = {}
+    for e in table.events[start:]:
+        if e.seat < 0 or (e.seat == HUMAN and per and list(per) != [HUMAN]):
+            continue
+        s = per.setdefault(e.seat, {"plays": 0, "stock": 0, "end": ""})
+        if e.text.startswith("plays the last"):
+            s["end"] = "won"
+        elif e.text.startswith("plays "):
+            s["plays"] += 1
+            s["stock"] += "from the stockpile" in e.text
+        elif e.text.startswith("discards "):
+            s["end"] = f"discarded {e.text.split()[1]}"
+        elif "passes" in e.text:
+            s["end"] = "passed"
+    lines = []
+    for seat, s in per.items():
+        parts = []
+        if s["plays"]:
+            parts.append(f"played {_cards(s['plays'])}"
+                         + (f" ({s['stock']} from the stockpile)" if s["stock"] else ""))
+        if s["end"]:
+            parts.append(s["end"])
+        what = (" and " if s["end"] == "won" else ", then ").join(parts) or "did nothing"
+        lines.append(f"{'You' if seat == HUMAN else table.seats[seat].name} {what}.")
+    return " ".join(lines)
+
+
+def _cards(n: int) -> str:
+    return f"{n} card" if n == 1 else f"{n} cards"
+
+
+def changed_piles(table: Table, start: int) -> set[tuple]:
+    """The piles opponents changed from event `start` on: ("build", 0) or
+    ("discard", 1, 2), a seat and its pile."""
+    out: set[tuple] = set()
+    for e in table.events[start:]:
+        if e.seat <= HUMAN:
+            continue
+        if " onto build pile " in e.text:
+            out.add(("build", int(e.text[-1]) - 1))
+        elif e.text.startswith("discards "):
+            out.add(("discard", e.seat, int(e.text[-1]) - 1))
+    return out
+
+
 class BoSession:
     def __init__(self, slot_data: dict | None = None, rng: random.Random | None = None) -> None:
         slot_data = slot_data or {}
@@ -183,6 +244,9 @@ class BoSession:
         #: Locations already reported, so a check is never queued twice.
         self.reported: set[int] = set()
         self._undo: list[tuple[Table, int, bool]] = []
+        #: What happened since your last turn, and the piles opponents changed.
+        self.recap = ""
+        self.changed: set[tuple] = set()
         self.mulligan_open = False
         self.auto_stock = False
         self.trap_notes: list[str] = []
@@ -317,6 +381,7 @@ class BoSession:
         self.game_id += 1
         self.levels = ["hard", *spec.opponents]
         self.last_result = None
+        self.recap, self.changed = "", set()
         self._undo = []
         self.mulligan_open = True
         self.trap_notes = notes
@@ -380,6 +445,7 @@ class BoSession:
             self._undo.pop()
             raise
         self.mulligan_open = False
+        self.changed = set()  # you moved on
         if table.refills != refills or source[0] == "stock":
             self._undo = []  # new cards were seen
         self._after_human_action()
@@ -390,14 +456,21 @@ class BoSession:
         table.discard(hand_index, pile)
         self._undo = []
         self.mulligan_open = False
-        self.run_opponents()
+        self.run_opponents(len(table.events))
 
-    def run_opponents(self) -> None:
+    def run_opponents(self, since: int) -> None:
+        """Play the opponents' turns, and tell of everything after event `since`."""
+        table = self.table
         self._sync_reserve()
-        ai.autoplay(self.table, self.levels, until_seat=HUMAN)
-        self._after_human_action()
+        ai.autoplay(table, self.levels, until_seat=HUMAN)
+        self.recap, self.changed = turn_summary(table, since), changed_piles(table, since)
+        auto = self._after_human_action()
+        if auto:
+            self.recap += f" Auto-stock played {_cards(auto)}."
 
-    def _after_human_action(self) -> None:
+    def _after_human_action(self) -> int:
+        """Auto-stock, if it is on. Returns how many cards it played."""
+        played = 0
         table = self.table
         if self.auto_stock and table.state is State.PLAYING and table.current == HUMAN:
             # QoL: the stockpile card is the whole game, so a natural that
@@ -409,20 +482,24 @@ class BoSession:
                     break
                 self._undo = []
                 table.play(("stock", 0), fit[0])
+                played += 1
+        return played
 
     def auto_turn(self) -> None:
         table = self.require_turn()
         self._undo = []
         self._sync_reserve()
+        since = len(table.events)
         ai.take_turn(table, "hard")
         self.mulligan_open = False
-        self.run_opponents()
+        self.run_opponents(since)
 
     def auto_game(self) -> None:
         self.require_turn()
         self._undo = []
         self._sync_reserve()
         ai.autoplay(self.table, self.levels)
+        self.recap, self.changed = "", set()
 
     def hint(self) -> str:
         table = self.require_turn()
